@@ -105,6 +105,18 @@ def snapshot(data):
     return hashlib.sha256(f"{data['version']}:{data['build']}:{data['sha']}".encode()).hexdigest()
 
 
+def package_name(artifacts, prefix, attempt):
+    # GitHub copies successful jobs into a rerun without re-uploading their artifacts.
+    names = {a['name']: a for a in artifacts}
+    for number in range(attempt, 0, -1):
+        name = prefix + str(number)
+        if name in names:
+            if names[name]['expired']:
+                break
+            return name
+    raise ValueError('Missing package artifact')
+
+
 def collect(data, folder, key):
     prefix = 'beta-' + snapshot(data) + '-'
     title = f"Official client beta v{data['version']} build {data['build']}"
@@ -117,6 +129,7 @@ def collect(data, folder, key):
                 or record['event'] != 'repository_dispatch' or record['actor']['login'] != 'St0ff3l'):
             continue
         run = record['id']
+        artifacts = None
         for job in api(f'actions/runs/{run}/jobs?per_page=100')['jobs']:
             match = re.fullmatch(r'build \(([a-z]+)\)', job['name'])
             if not match or match[1] not in needed:
@@ -124,7 +137,9 @@ def collect(data, folder, key):
             platform = match[1]
             if job['conclusion'] != 'success':
                 raise ValueError('Incomplete platform: ' + platform)
-            name = prefix + platform + '-' + str(record['run_attempt'])
+            if artifacts is None:
+                artifacts = api(f'actions/runs/{run}/artifacts?per_page=100')['artifacts']
+            name = package_name(artifacts, prefix + platform + '-', record['run_attempt'])
             dest = folder / platform
             gh('run', 'download', str(run), '-R', REPO, '-n', name, '-D', str(dest))
             archive = dest / 'packages.zip'

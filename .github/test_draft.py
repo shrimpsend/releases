@@ -8,6 +8,15 @@ import draft
 
 
 class DraftTest(unittest.TestCase):
+    def test_partial_rerun(self):
+        artifacts = [dict(name=name, expired=False) for name in
+                     ('s-ios-2', 's-ios-10', 's-linux-1', 'other-linux-2')]
+        self.assertEqual(draft.package_name(artifacts, 's-linux-', 2), 's-linux-1')
+        self.assertEqual(draft.package_name(artifacts, 's-ios-', 10), 's-ios-10')
+        artifacts[2]['expired'] = True
+        with self.assertRaises(ValueError):
+            draft.package_name(artifacts, 's-linux-', 2)
+
     @patch('draft.api')
     @patch('draft.gh')
     def test_resume(self, gh, api):
