@@ -7,7 +7,9 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
+import zipfile
+from draft import filename, variants, snapshot
+from package_beta import package as make_package
 import tempfile
 
 ROOT = Path.cwd()
@@ -98,15 +100,34 @@ def build(platform):
     # Android must regenerate the release registrant without test-only plugins.
     if platform != 'android':
         args.append('--no-pub')
-    run('Flutter build', flutter, 'build', *args, '--release', '--dart-define=OVERSEAS_BUILD=false')
+    run('Flutter build', flutter, 'build', *args, '--release',
+        '--dart-define=OVERSEAS_BUILD=false',
+        '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
+        '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
+        '--dart-define=WEB_URL=https://xiachuan.net')
     package, = (APP / 'build').glob(paths[platform])
-    if platform == 'windows':
-        with tarfile.open(ROOT / 'beta.tar.gz', 'w:gz') as archive:
-            archive.add(package, arcname=package.name)
+    if platform == 'android':
+        with zipfile.ZipFile(package) as apk:
+            binary = apk.read('lib/arm64-v8a/libapp.so')
     else:
-        run('Package', 'tar', '-czf', ROOT / 'beta.tar.gz', '-C', package.parent, package.name)
-    run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'beta.tar.gz', '-outform', 'DER',
-        '-out', 'beta.cms', '.github/beta.crt', cwd=ROOT)
+        binary = (package / dict(macos='Contents/Frameworks/App.framework/App',
+                                 ios='Frameworks/App.framework/App', windows='data/app.so',
+                                 linux='lib/libapp.so')[platform]).read_bytes()
+    if b'https://api.xiachuan.net' not in binary:
+        sys.exit('Official login endpoint missing from AOT output')
+    print('Official API verified in release binary')
+    data = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['client_payload']
+    version = data['version']
+    with zipfile.ZipFile('packages.zip', 'x') as archive:
+        for variant in variants(platform):
+            output = ROOT / filename(version, variant)
+            make_package(variant, package, version, data['build'], output, APP)
+            archive.write(output, output.name)
+    run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'packages.zip', '-outform', 'DER',
+        '-out', 'beta.cms', '.github/draft.crt', cwd=ROOT)
+    with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+        print('snapshot=' + snapshot(data), file=out)
+
 
 
 if __name__ == '__main__':
