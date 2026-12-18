@@ -11,7 +11,7 @@ on:
         type: string
       scope:
         type: choice
-        options: [all, client]
+        options: [all, client, audit]
         default: all
       version:
         description: Optional release snapshot version without v
@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   checks:
-    if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && github.triggering_actor == github.actor
+    if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]')
     environment:
       name: source-access
       deployment: false
@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter","web","backend"]' || '["contracts","flutter"]') }}
+        area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter","web","backend","tools"]' || inputs.scope == 'audit' && '["audit"]' || '["contracts","flutter"]') }}
     runs-on: ${{ matrix.area == 'flutter' && 'macos-26' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -55,12 +55,12 @@ jobs:
           flutter-version: '3.41.3'
           channel: stable
           cache: false
-      - if: matrix.area == 'web' || matrix.area == 'contracts'
+      - if: matrix.area == 'tools' || matrix.area == 'web' || matrix.area == 'contracts'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'
           package-manager-cache: false
-      - if: matrix.area == 'backend'
+      - if: matrix.area == 'backend' || matrix.area == 'audit'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
@@ -75,7 +75,7 @@ jobs:
 
   report:
     needs: checks
-    if: failure() && needs.checks.result == 'failure' && inputs.pr != '' && inputs.version == ''
+    if: failure() && needs.checks.result == 'failure' && github.event_name == 'workflow_dispatch' && github.ref_protected && github.actor == 'St0ff3l'
     runs-on: ubuntu-24.04
     environment:
       name: private-report
@@ -87,5 +87,6 @@ jobs:
       - run: python3 .github/report.py
         env:
           GH_TOKEN: ${{ github.token }}
-          PRIVATE_PR_TOKEN: ${{ secrets.PRIVATE_PR_TOKEN }}
+          PRIVATE_PR_TOKEN: ${{ inputs.pr != '' && secrets.PRIVATE_PR_TOKEN || '' }}
+          PRIVATE_ISSUE_TOKEN: ${{ inputs.pr == '' && secrets.PRIVATE_ISSUE_TOKEN || '' }}
           REPORT_KEY: ${{ secrets.REPORT_KEY }}
