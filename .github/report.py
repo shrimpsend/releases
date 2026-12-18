@@ -19,11 +19,11 @@ def summary(area, raw):
         raise ValueError('Unexpected check')
     lines = [f'{area} / {stage} (exit {code})']
     for line in log.splitlines():
-        loc = re.search(r'\b([a-zA-Z0-9_-]{1,80}\.(?:dart|java|tsx?|mjs|js)):(\d{1,6}):(\d{1,6})', line)
+        loc = re.search(r'\b([a-zA-Z0-9_.-]{1,80}\.(?:dart|java|tsx?|mjs|js)):(\d{1,6}):(\d{1,6})', line)
         if loc:
             lines.append(':'.join(loc.groups()))
         for diagnostic in ('AssertionError', 'TimeoutException', 'SyntaxError', 'FAILED',
-                           'Expected:', 'Compilation failed', 'version solving failed', 'Some tests failed'):
+                           'Expected:', 'Verification of Gradle distribution failed', 'Compilation failed', 'version solving failed', 'Some tests failed'):
             if diagnostic in line:
                 lines.append(diagnostic)
         lines.extend(re.findall(r'\b(?:TS[0-9]{4,5}|CVE-[0-9]{4}-[0-9]{4,8}|GHSA-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4})\b', line))
