@@ -1,5 +1,5 @@
 name: Client beta
-run-name: "Official client beta v${{ github.event.client_payload.version }} build ${{ github.event.client_payload.build }}"
+run-name: "ShrimpSend v${{ github.event.client_payload.version }}"
 on:
   repository_dispatch:
     types: [client-beta, client-beta-draft]

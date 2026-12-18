@@ -8,6 +8,12 @@ import draft
 
 
 class DraftTest(unittest.TestCase):
+    def test_run_titles(self):
+        titles = draft.run_titles('v1.6.12-beta.2', 84)
+        self.assertEqual(titles[0], 'ShrimpSend v1.6.12-beta.2')
+        self.assertIn('Official client beta v1.6.12-beta.2 build 84', titles)
+        self.assertNotIn('Official client beta v1.6.12-beta.2 build 83', titles)
+
     def test_partial_rerun(self):
         artifacts = [dict(name=name, expired=False) for name in
                      ('s-ios-2', 's-ios-10', 's-linux-1', 'other-linux-2')]
