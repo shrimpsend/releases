@@ -39,6 +39,15 @@ done'''),
 }
 
 
+def failure_context(log):
+    # Expanded Flutter output can have thousands of passing lines after the error.
+    log.seek(0)
+    first = log.read(2 * 1024 * 1024)
+    end = log.seek(0, 2)
+    log.seek(max(len(first), end - 120000))
+    return first + log.read()
+
+
 def verify(area):
     # GitHub file commands and credentials must not reach task subprocesses.
     env = {k: v for k, v in os.environ.items() if not k.startswith(('GITHUB_', 'ACTIONS_', 'RUNNER_', 'GH_'))}
@@ -48,13 +57,12 @@ def verify(area):
             result = subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=SRC, env=env,
                                     stdout=log, stderr=subprocess.STDOUT)
             if result.returncode:
-                log.seek(max(0, log.tell() - 120000))
                 certs = ['.github/beta.crt']
                 if event_inputs().get('pr'):
                     certs.append('.github/report.crt')
                 subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
                                 '-out', 'verify.cms', *certs], check=True,
-                               input=f'{name} {result.returncode}\n'.encode() + log.read())
+                               input=f'{name} {result.returncode}\n'.encode() + failure_context(log))
                 sys.exit('Failed: ' + name)
 
 
@@ -66,7 +74,8 @@ def event_inputs():
 if __name__ == '__main__':
     if sys.argv[1] == 'checkout':
         data = event_inputs()
-        checkout(dict(sha=data.get('revision') or data.get('sha'), pr=data.get('pr', ''),
+        checkout(dict(test_revision=data.get('test_revision', ''),
+                      sha=data.get('revision') or data.get('sha'), pr=data.get('pr', ''),
                       version=data.get('version', '')), verify=True)
     else:
         verify(sys.argv[1])

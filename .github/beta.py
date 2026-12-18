@@ -77,6 +77,22 @@ def checkout(data, *, verify=False):
             if subprocess.check_output(['git', 'rev-parse', ref + '^{commit}'], cwd=SRC, text=True).strip() != sha:
                 sys.exit('Release branch and tag must match approved revision')
         run('Checkout', 'git', 'checkout', '--detach', sha, cwd=SRC, env=env)
+        # Beta 2 predates the regression test for immediate ICE preparation.
+        # Only Verify reads this reviewed test blob. Build jobs use the unmodified tag.
+        if verify and version == '1.6.12-beta.2':
+            test = 'app/test/ice_negotiation_test.dart'
+            revision = data.get('test_revision', '')
+            if not re.fullmatch('[0-9a-f]{40}', revision):
+                sys.exit('Missing approved test revision')
+            run('Fetch test correction', 'git', 'fetch', '--no-tags', '--depth=1', remote,
+                revision, cwd=SRC, env=env)
+            for ref, expected in [('HEAD', '376f1e8b5854b8a5634630faa9aff8637c7df00c'),
+                                  ('FETCH_HEAD', '213fee0fa0a8ee99e583b917d7ee757d21a3ced2')]:
+                if subprocess.check_output(['git', 'rev-parse', ref + ':' + test], cwd=SRC,
+                                           text=True).strip() != expected:
+                    sys.exit('Unexpected test revision')
+            run('Apply reviewed test only', 'git', 'restore', '--source=FETCH_HEAD', '--', test, cwd=SRC)
+            print('Using reviewed Beta 2 ICE test correction for verification only')
     if verify:
         return
     expected = 'version: ' + version.split('-')[0] + '+' + str(data['build'])
