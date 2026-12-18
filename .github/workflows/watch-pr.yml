@@ -1,0 +1,27 @@
+name: Watch client PRs
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+concurrency:
+  group: watch-private-prs
+  cancel-in-progress: false
+jobs:
+  watch:
+    if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    environment:
+      name: source-access
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/watch_pr.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}

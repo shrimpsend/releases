@@ -88,5 +88,38 @@ class VerifyTest(unittest.TestCase):
                         beta.harmony()
                 else:
                     self.assertEqual(beta.harmony(), hap)
+                    self.assertIn('scripts/flutter-ohos.sh', run.call_args_list[0].args)
+                    launcher = Path(tmp) / 'scripts/client/flutter-ohos.sh'
+                    launcher.parent.mkdir(parents=True)
+                    launcher.touch()
+                    run.reset_mock()
+                    self.assertEqual(beta.harmony(), hap)
+                    self.assertIn('scripts/client/flutter-ohos.sh', run.call_args_list[0].args)
             self.assertIn('--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
                           run.call_args_list[0].args)
+
+
+class WatchTest(unittest.TestCase):
+    def test_only_branch_backed_heads_with_merge_ref(self):
+        from watch_pr import candidates, title
+        rows = ['a refs/heads/feature', 'a refs/pull/1/head', 'b refs/pull/1/merge',
+                'c refs/pull/2/head', 'd refs/pull/2/merge', 'a refs/pull/3/head']
+        self.assertEqual(candidates('\n'.join(rows)), {'1': 'a'})
+        self.assertNotEqual(title(1, 'a'), title(1, 'b'))
+
+    def test_dispatch_only_unseen_heads(self):
+        import json
+        from unittest.mock import patch
+        import watch_pr
+        old = dict(display_title=watch_pr.title(1, 'a'), event='workflow_dispatch',
+                   head_branch='main', actor=dict(login='github-actions[bot]'))
+        with patch.dict('os.environ', GITHUB_REPOSITORY='example/releases'), \
+                patch('beta.source_access') as access, \
+                patch('watch_pr.discover', return_value={'1': 'a', '2': 'b'}), \
+                patch('subprocess.check_output', return_value=json.dumps([{'workflow_runs': [old]}])), \
+                patch('subprocess.run') as dispatch:
+            access.return_value.__enter__.return_value = ('remote', {})
+            watch_pr.main()
+            dispatch.assert_called_once()
+            self.assertEqual(json.loads(dispatch.call_args.kwargs['input']),
+                             dict(pr='2', revision='b', scope='all', identity=watch_pr.title(2, 'b')))

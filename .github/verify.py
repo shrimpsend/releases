@@ -25,7 +25,9 @@ node --test --test-reporter=tap scripts/tests/*.test.mjs | tee ../node-tests.log
 grep -Eq '^# pass [1-9]' ../node-tests.log''')],
 
     'contracts': [
-        ('icons', 'python3 scripts/sync-icons.py --check'),
+        ('icons', '''icons=scripts/assets/sync-icons.py
+if [ ! -f "$icons" ]; then icons=scripts/sync-icons.py; fi
+python3 "$icons" --check'''),
         ('workspace-ui', 'node --test scripts/tests/ohos-workspace.test.mjs scripts/tests/ui-contract.test.mjs'),
         ('pdfium', 'python3 -m unittest scripts.tests.test_pdfium_recovery'),
         ('advisories', OSV + ' --lockfile=pubspec.lock --lockfile=app_ohos/pubspec.lock --lockfile=tools/color_check/pubspec.lock --lockfile=packages/vendor/webdav_client/pubspec.lock --lockfile=packages/vendor/flutter_desktop_updater/pubspec.lock')],
@@ -84,6 +86,11 @@ def event_inputs():
 if __name__ == '__main__':
     if sys.argv[1] == 'checkout':
         data = event_inputs()
+        if data.get('identity'):
+            from watch_pr import title
+            if (not data.get('pr') or data.get('version') or data['scope'] != 'all'
+                    or data['identity'] != title(data['pr'], data['revision'])):
+                sys.exit('Invalid PR identity')
         checkout(dict(test_revision=data.get('test_revision', ''),
                       sha=data.get('revision') or data.get('sha'), pr=data.get('pr', ''),
                       version=data.get('version', '')), verify=True)
