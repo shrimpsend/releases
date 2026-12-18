@@ -1,7 +1,11 @@
 name: Verify
+run-name: ${{ inputs.identity || 'Verify' }}
 on:
   workflow_dispatch:
     inputs:
+      identity:
+        description: Opaque full PR verification identifier
+        type: string
       revision:
         description: Reviewed full commit SHA
         required: true
@@ -31,7 +35,7 @@ permissions:
 
 jobs:
   checks:
-    if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]')
+    if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && (github.actor == 'St0ff3l' || (github.actor == 'github-actions[bot]' && github.event_name == 'workflow_dispatch' && inputs.pr != '' && inputs.scope == 'all' && inputs.version == '' && inputs.identity != '')) && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]' || github.triggering_actor == 'St0ff3l')
     environment:
       name: source-access
       deployment: false
@@ -39,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter","web","backend","tools"]' || inputs.scope == 'audit' && '["audit"]' || '["contracts","flutter"]') }}
+        area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter","web","backend","tools","audit"]' || inputs.scope == 'audit' && '["audit"]' || '["contracts","flutter"]') }}
     runs-on: ${{ matrix.area == 'flutter' && 'macos-26' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

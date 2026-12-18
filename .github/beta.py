@@ -1,5 +1,6 @@
 """Client-only beta CI. Keep checkout, compiler output and plaintext packages on the runner."""
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,12 @@ import tempfile
 ROOT = Path.cwd()
 SRC = ROOT / 'source'
 APP = SRC / 'app'
+CN_DEFINES = (
+    '--dart-define=OVERSEAS_BUILD=false',
+    '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
+    '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
+    '--dart-define=WEB_URL=https://xiachuan.net',
+)
 
 
 def run(stage, *args, cwd=APP, env=None):
@@ -31,22 +38,8 @@ def run(stage, *args, cwd=APP, env=None):
         sys.exit(f'{stage} failed ({result.returncode})')
 
 
-def checkout(data, *, verify=False):
-    version = data.get('version', '')
-    sha = data['sha']
-    if not re.fullmatch('[a-f0-9]{40}', sha):
-        sys.exit('Invalid revision')
-    if not verify and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', version):
-        sys.exit('Expected beta')
-    pr = data.get('pr', '')
-    if verify and not version:
-        if pr and not re.fullmatch('[1-9][0-9]*', pr):
-            sys.exit('Invalid PR')
-        refs = ['refs/pull/' + pr + '/head' if pr else 'refs/heads/main']
-    else:
-        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?', version):
-            sys.exit('Invalid version')
-        refs = ['refs/heads/release/' + version, 'refs/tags/v' + version]
+@contextmanager
+def source_access():
     key = os.environ.pop('SOURCE_DEPLOY_KEY', '')
     token = os.environ.pop('SOURCE_READ_TOKEN', '')
     with tempfile.TemporaryDirectory() as tmp:
@@ -67,6 +60,30 @@ def checkout(data, *, verify=False):
             remote = 'https://github.com/shrimpsend/shrimpsend.git'
         else:
             sys.exit('Missing source-access credential')
+        yield remote, env
+
+
+def checkout(data, *, verify=False):
+    version = data.get('version', '')
+    sha = data['sha']
+    if not re.fullmatch('[a-f0-9]{40}', sha):
+        sys.exit('Invalid revision')
+    if not verify and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', version):
+        sys.exit('Expected beta')
+    pr = data.get('pr', '')
+    if verify and not version:
+        if pr and not re.fullmatch('[1-9][0-9]*', pr):
+            sys.exit('Invalid PR')
+        refs = ['refs/pull/' + pr + '/head' if pr else 'refs/heads/main']
+    else:
+        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?', version):
+            sys.exit('Invalid version')
+        refs = ['refs/heads/release/' + version, 'refs/tags/v' + version]
+    with source_access() as (remote, env):
+        if verify and pr:
+            from watch_pr import discover
+            if discover(remote, env).get(pr) != sha:
+                sys.exit('Not a current internal PR head')
         SRC.mkdir()
         run('Initialize', 'git', 'init', '-q', '-b', 'empty', cwd=SRC)
         if not verify:
@@ -102,15 +119,19 @@ def checkout(data, *, verify=False):
 
 def harmony():
     app = SRC / 'app_ohos'
-    run('Flutter build', 'bash', 'scripts/flutter-ohos.sh', 'build', '--release', '--no-codesign',
-        '--dart-define=OVERSEAS_BUILD=false', '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
-        '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net',
-        '--dart-define=WEB_URL=https://xiachuan.net', cwd=SRC)
+    # Older release tags predate the scripts directory split.
+    launcher = 'scripts/client/flutter-ohos.sh'
+    if not (SRC / launcher).is_file():
+        launcher = 'scripts/flutter-ohos.sh'
+    run('Flutter build', 'bash', launcher, 'build', '--release', '--no-codesign',
+        *CN_DEFINES, cwd=SRC)
     run('HarmonyOS lockfiles', 'git', 'diff', '--exit-code', 'pubspec.lock',
         'ohos/oh-package-lock.json5', cwd=app)
     package, = (app / 'ohos/entry/build/default/outputs/default').glob('*-unsigned.hap')
     with zipfile.ZipFile(package) as hap:
-        if hap.testzip() or b'https://api.xiachuan.net' not in hap.read('libs/arm64-v8a/libapp.so'):
+        binary = hap.read('libs/arm64-v8a/libapp.so')
+        if (hap.testzip() or b'https://api.xiachuan.net' not in binary
+                or b'wss://api.xiachuan.net/wkws' not in binary):
             sys.exit('Invalid HarmonyOS package')
     return package
 
@@ -147,10 +168,7 @@ def build(platform):
     if platform != 'android':
         args.append('--no-pub')
     run('Flutter build', flutter, 'build', *args, '--release',
-        '--dart-define=OVERSEAS_BUILD=false',
-        '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
-        '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
-        '--dart-define=WEB_URL=https://xiachuan.net')
+        *CN_DEFINES)
     package, = (APP / 'build').glob(paths[platform])
     if platform == 'android':
         with zipfile.ZipFile(package) as apk:
