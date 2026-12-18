@@ -68,3 +68,25 @@ class VerifyTest(unittest.TestCase):
             self.assertFalse(eligible([dict(job, runner_id=1)]))
         with patch('retry_capacity.api', return_value=[]):
             self.assertFalse(eligible([job]))
+
+    def test_harmony_rejects_root_websocket(self):
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import beta
+        url = b'wss://api.xiachuan.net'
+        with tempfile.TemporaryDirectory() as tmp, patch.object(beta, 'SRC', Path(tmp)), patch.object(beta, 'run') as run:
+            folder = Path(tmp) / 'app_ohos/ohos/entry/build/default/outputs/default'
+            folder.mkdir(parents=True)
+            hap = folder / 'entry-default-unsigned.hap'
+            for suffix in (b'', b'/wkws'):
+                with zipfile.ZipFile(hap, 'w') as archive:
+                    archive.writestr('libs/arm64-v8a/libapp.so', b'https://api.xiachuan.net ' + url + suffix)
+                if not suffix:
+                    with self.assertRaises(SystemExit):
+                        beta.harmony()
+                else:
+                    self.assertEqual(beta.harmony(), hap)
+            self.assertIn('--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
+                          run.call_args_list[0].args)
