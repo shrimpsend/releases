@@ -41,16 +41,12 @@ jobs:
       matrix:
         area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter","web","backend"]' || '["contracts","flutter"]') }}
     runs-on: ${{ matrix.area == 'flutter' && 'macos-26' || 'ubuntu-24.04' }}
-    env:
-      PR: ${{ inputs.pr }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Fetch reviewed snapshot
         env:
-          REVISION: ${{ inputs.revision }}
-          VERSION: ${{ inputs.version }}
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
         run: python3 .github/verify.py checkout
       - if: matrix.area == 'flutter'
@@ -93,5 +89,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRIVATE_PR_TOKEN: ${{ secrets.PRIVATE_PR_TOKEN }}
           REPORT_KEY: ${{ secrets.REPORT_KEY }}
-          PR: ${{ inputs.pr }}
-          REVISION: ${{ inputs.revision }}

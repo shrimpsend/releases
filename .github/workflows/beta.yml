@@ -13,6 +13,7 @@ jobs:
   verify:
     if: github.event.action == 'client-beta'
     uses: ./.github/workflows/verify.yml
+    secrets: inherit
     permissions:
       actions: read
       contents: read

@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 
-from verify import CHECKS
+from verify import CHECKS, event_inputs
 
 PRIVATE = 'shrimpsend/shrimpsend'
 
@@ -31,7 +31,8 @@ def summary(area, raw):
 
 
 def main():
-    number, sha = os.environ['PR'], os.environ['REVISION']
+    data = event_inputs()
+    number, sha = data['pr'], data['revision']
     if not re.fullmatch('[1-9][0-9]*', number) or not re.fullmatch('[a-f0-9]{40}', sha):
         raise ValueError('Invalid snapshot')
     token = os.environ.pop('PRIVATE_PR_TOKEN')
