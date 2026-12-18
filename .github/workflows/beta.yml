@@ -1,11 +1,12 @@
 name: Client beta
+run-name: "Client beta v${{ github.event.client_payload.version }} build ${{ github.event.client_payload.build }}"
 on:
   repository_dispatch:
     types: [client-beta]
 permissions:
   contents: read
 concurrency:
-  group: client-beta-${{ github.event.client_payload.version }}-${{ join(github.event.client_payload.platforms, '-') }}
+  group: client-beta-${{ github.event.client_payload.version }}
   cancel-in-progress: false
 
 jobs:
