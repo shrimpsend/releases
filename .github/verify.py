@@ -84,6 +84,11 @@ def event_inputs():
 if __name__ == '__main__':
     if sys.argv[1] == 'checkout':
         data = event_inputs()
+        if data.get('identity'):
+            from watch_pr import title
+            if (not data.get('pr') or data.get('version') or data['scope'] != 'all'
+                    or data['identity'] != title(data['pr'], data['revision'])):
+                sys.exit('Invalid PR identity')
         checkout(dict(test_revision=data.get('test_revision', ''),
                       sha=data.get('revision') or data.get('sha'), pr=data.get('pr', ''),
                       version=data.get('version', '')), verify=True)
