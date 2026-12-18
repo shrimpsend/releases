@@ -13,6 +13,10 @@ URL = 'https://github.com/' + REPO
 PLATFORMS = {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux', 'android': 'Android', 'ios': 'iOS', 'harmonyos': 'HarmonyOS'}
 
 
+def run_titles(tag, build):
+    return f'ShrimpSend {tag}', f'Official client beta {tag} build {build}'
+
+
 def gh(*args, data=None):
     return subprocess.check_output(['gh', *args], input=data)
 
@@ -162,13 +166,13 @@ def package_name(artifacts, prefix, attempt):
 
 def collect(data, folder, key):
     prefix = 'beta-' + snapshot(data) + '-'
-    title = f"Official client beta v{data['version']} build {data['build']}"
+    titles = run_titles('v' + data['version'], data['build'])
     runs = json.loads(gh('api', '--paginate', '--slurp', f'repos/{REPO}/actions/workflows/beta.yml/runs?per_page=100'))
     needed = set(PLATFORMS)
     for record in (r for page in runs for r in page['workflow_runs']):
         if not needed:
             break
-        if (record['display_title'] != title or record['head_branch'] != 'main'
+        if (record['display_title'] not in titles or record['head_branch'] != 'main'
                 or record['event'] != 'repository_dispatch' or record['actor']['login'] != 'St0ff3l'):
             continue
         run = record['id']
