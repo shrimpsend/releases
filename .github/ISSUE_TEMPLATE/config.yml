@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+- name: Security vulnerability
+  url: https://github.com/shrimpsend/releases/blob/main/SECURITY.md
+  about: Report vulnerabilities privately.
+- name: ShrimpSend
+  url: https://shrimpsend.com
+  about: Download the app or open the web client.
