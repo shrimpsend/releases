@@ -15,6 +15,12 @@ import tempfile
 ROOT = Path.cwd()
 SRC = ROOT / 'source'
 APP = SRC / 'app'
+CN_DEFINES = (
+    '--dart-define=OVERSEAS_BUILD=false',
+    '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
+    '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
+    '--dart-define=WEB_URL=https://xiachuan.net',
+)
 
 
 def run(stage, *args, cwd=APP, env=None):
@@ -103,14 +109,14 @@ def checkout(data, *, verify=False):
 def harmony():
     app = SRC / 'app_ohos'
     run('Flutter build', 'bash', 'scripts/flutter-ohos.sh', 'build', '--release', '--no-codesign',
-        '--dart-define=OVERSEAS_BUILD=false', '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
-        '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net',
-        '--dart-define=WEB_URL=https://xiachuan.net', cwd=SRC)
+        *CN_DEFINES, cwd=SRC)
     run('HarmonyOS lockfiles', 'git', 'diff', '--exit-code', 'pubspec.lock',
         'ohos/oh-package-lock.json5', cwd=app)
     package, = (app / 'ohos/entry/build/default/outputs/default').glob('*-unsigned.hap')
     with zipfile.ZipFile(package) as hap:
-        if hap.testzip() or b'https://api.xiachuan.net' not in hap.read('libs/arm64-v8a/libapp.so'):
+        binary = hap.read('libs/arm64-v8a/libapp.so')
+        if (hap.testzip() or b'https://api.xiachuan.net' not in binary
+                or b'wss://api.xiachuan.net/wkws' not in binary):
             sys.exit('Invalid HarmonyOS package')
     return package
 
@@ -147,10 +153,7 @@ def build(platform):
     if platform != 'android':
         args.append('--no-pub')
     run('Flutter build', flutter, 'build', *args, '--release',
-        '--dart-define=OVERSEAS_BUILD=false',
-        '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
-        '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
-        '--dart-define=WEB_URL=https://xiachuan.net')
+        *CN_DEFINES)
     package, = (APP / 'build').glob(paths[platform])
     if platform == 'android':
         with zipfile.ZipFile(package) as apk:
