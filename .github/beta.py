@@ -20,8 +20,9 @@ def run(stage, *args, cwd=APP, env=None):
                             stderr=subprocess.STDOUT)
     if capture and result.returncode:
         # Keep only the encrypted failure excerpt. Never capture checkout or credentials.
+        errors = b'\n'.join(line for line in result.stdout.splitlines() if b'error:' in line.lower())
         subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
-                        '-out', 'failure.cms', '.github/beta.crt'], cwd=ROOT, input=result.stdout[-24000:],
+                        '-out', 'failure.cms', '.github/beta.crt'], cwd=ROOT, input=errors[:12000] + b"\n" + result.stdout[-24000:],
                        check=True)
     if result.returncode:
         sys.exit(f'{stage} failed ({result.returncode})')
@@ -80,6 +81,14 @@ def build(platform):
     if platform == 'ios':
         args += ['--flavor', 'cn', '--no-codesign']
     if platform == 'android':
+        # Beta 1's wrapper checksum has one extra trailing character. Keep verification enabled.
+        wrapper = APP / 'android/gradle/wrapper/gradle-wrapper.properties'
+        official = 'acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a'
+        settings = wrapper.read_text(encoding='utf-8')
+        if ('gradle-9.7.1-bin.zip' in settings and
+                'distributionSha256Sum=' + official + 'd' in settings.splitlines()):
+            wrapper.write_text(settings.replace(official + 'd', official), encoding='utf-8')
+            print('Corrected Gradle 9.7.1 SHA-256 typo for beta build')
         args = ['apk', '--flavor', 'direct', '--target-platform', 'android-arm64']
         key = SRC / 'test.jks'
         run('Temporary Android test key', 'keytool', '-genkeypair', '-keystore', key, '-alias', 'beta',
