@@ -1,0 +1,92 @@
+"""Client-only beta CI. Keep checkout, compiler output and plaintext packages on the runner."""
+import base64
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path.cwd()
+SRC = ROOT / 'source'
+APP = SRC / 'app'
+
+
+def run(stage, *args, cwd=APP, env=None):
+    result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if result.returncode:
+        sys.exit(f'{stage} failed ({result.returncode})')
+
+
+def checkout(data):
+    version = data['version']
+    sha = data['sha']
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', version) or not re.fullmatch('[a-f0-9]{40}', sha):
+        sys.exit('Invalid beta request')
+    key = os.environ.pop('SOURCE_DEPLOY_KEY', '')
+    token = os.environ.pop('SOURCE_READ_TOKEN', '')
+    with tempfile.TemporaryDirectory() as tmp:
+        env = os.environ.copy()
+        env['GIT_TERMINAL_PROMPT'] = '0'
+        if key:
+            identity = Path(tmp) / 'identity'
+            identity.write_bytes(key.strip().encode() + b'\n')
+            identity.chmod(0o600)
+            hosts = Path(tmp) / 'hosts'
+            hosts.write_text('github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n')
+            env['GIT_SSH_COMMAND'] = f'ssh -i "{identity.as_posix()}" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="{hosts.as_posix()}"'
+            remote = 'git@github.com:shrimpsend/shrimpsend.git'
+        elif token:
+            auth = base64.b64encode(('x-access-token:' + token).encode()).decode()
+            env.update(GIT_CONFIG_COUNT='1', GIT_CONFIG_KEY_0='http.https://github.com/.extraheader',
+                       GIT_CONFIG_VALUE_0='Authorization: Basic ' + auth)
+            remote = 'https://github.com/shrimpsend/shrimpsend.git'
+        else:
+            sys.exit('Missing source-access credential')
+        SRC.mkdir()
+        run('Initialize', 'git', 'init', '-q', cwd=SRC)
+        run('Sparse setup', 'git', 'sparse-checkout', 'set', 'app', 'app_ohos', 'packages', 'shared', 'tools', 'scripts', cwd=SRC)
+        tag = 'refs/tags/v' + version
+        run('Fetch snapshot', 'git', 'fetch', '--no-tags', '--depth=1', remote,
+            'refs/heads/release/' + version + ':refs/heads/beta', tag + ':' + tag, cwd=SRC, env=env)
+        for ref in ('refs/heads/beta', tag):
+            if subprocess.check_output(['git', 'rev-parse', ref + '^{commit}'], cwd=SRC, text=True).strip() != sha:
+                sys.exit('Release branch and tag must match approved revision')
+        run('Checkout', 'git', 'checkout', '--detach', sha, cwd=SRC, env=env)
+    expected = 'version: ' + version.split('-')[0] + '+' + str(data['build'])
+    if expected not in (APP / 'pubspec.yaml').read_text().splitlines():
+        sys.exit('Incorrect build version')
+
+
+def build(platform):
+    config = SRC / 'packages/shrimpsend/shrimpsend_core/lib/config'
+    for name in ('env', 'openpanel_env', 'feedmatter_env'):
+        shutil.copyfile(config / f'{name}.secrets.example.dart', config / f'{name}.secrets.dart')
+    flutter = shutil.which('flutter')
+    run('Dependency resolution', flutter, 'pub', 'get', '--enforce-lockfile')
+    args = [platform]
+    paths = dict(macos='macos/Build/Products/Release/Shrimpsend.app', ios='ios/iphoneos/*.app',
+                 windows='windows/x64/runner/Release', linux='linux/x64/release/bundle',
+                 android='app/outputs/flutter-apk/app-direct-release.apk')
+    if platform == 'ios':
+        args += ['--flavor', 'cn', '--no-codesign']
+    if platform == 'android':
+        args = ['apk', '--flavor', 'direct', '--target-platform', 'android-arm64']
+        key = SRC / 'test.jks'
+        run('Temporary Android test key', 'keytool', '-genkeypair', '-keystore', key, '-alias', 'beta',
+            '-storepass', 'testing', '-keypass', 'testing', '-keyalg', 'RSA', '-dname', 'CN=Test', '-validity', '7')
+        (APP / 'android/key.properties').write_text(f'storeFile={key}\nstorePassword=testing\nkeyPassword=testing\nkeyAlias=beta\n')
+    run('Flutter build', flutter, 'build', *args, '--release', '--no-pub', '--dart-define=OVERSEAS_BUILD=false')
+    package, = (APP / 'build').glob(paths[platform])
+    run('Package', 'tar', '-czf', ROOT / 'beta.tar.gz', '-C', package.parent, package.name)
+    run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'beta.tar.gz', '-outform', 'DER',
+        '-out', 'beta.cms', '.github/beta.crt', cwd=ROOT)
+
+
+if __name__ == '__main__':
+    if len(sys.argv) == 1:
+        checkout(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload'])
+    else:
+        build(sys.argv[1])
