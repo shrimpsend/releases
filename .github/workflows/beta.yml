@@ -12,7 +12,9 @@ concurrency:
 jobs:
   build:
     if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && github.triggering_actor == github.actor
-    environment: source-access
+    environment:
+      name: source-access
+      deployment: false
     timeout-minutes: 60
     strategy:
       fail-fast: false
