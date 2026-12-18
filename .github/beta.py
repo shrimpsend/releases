@@ -119,7 +119,11 @@ def checkout(data, *, verify=False):
 
 def harmony():
     app = SRC / 'app_ohos'
-    run('Flutter build', 'bash', 'scripts/flutter-ohos.sh', 'build', '--release', '--no-codesign',
+    # Older release tags predate the scripts directory split.
+    launcher = 'scripts/client/flutter-ohos.sh'
+    if not (SRC / launcher).is_file():
+        launcher = 'scripts/flutter-ohos.sh'
+    run('Flutter build', 'bash', launcher, 'build', '--release', '--no-codesign',
         *CN_DEFINES, cwd=SRC)
     run('HarmonyOS lockfiles', 'git', 'diff', '--exit-code', 'pubspec.lock',
         'ohos/oh-package-lock.json5', cwd=app)

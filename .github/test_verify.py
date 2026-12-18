@@ -88,6 +88,13 @@ class VerifyTest(unittest.TestCase):
                         beta.harmony()
                 else:
                     self.assertEqual(beta.harmony(), hap)
+                    self.assertIn('scripts/flutter-ohos.sh', run.call_args_list[0].args)
+                    launcher = Path(tmp) / 'scripts/client/flutter-ohos.sh'
+                    launcher.parent.mkdir(parents=True)
+                    launcher.touch()
+                    run.reset_mock()
+                    self.assertEqual(beta.harmony(), hap)
+                    self.assertIn('scripts/client/flutter-ohos.sh', run.call_args_list[0].args)
             self.assertIn('--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
                           run.call_args_list[0].args)
 

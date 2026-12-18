@@ -25,7 +25,9 @@ node --test --test-reporter=tap scripts/tests/*.test.mjs | tee ../node-tests.log
 grep -Eq '^# pass [1-9]' ../node-tests.log''')],
 
     'contracts': [
-        ('icons', 'python3 scripts/sync-icons.py --check'),
+        ('icons', '''icons=scripts/assets/sync-icons.py
+if [ ! -f "$icons" ]; then icons=scripts/sync-icons.py; fi
+python3 "$icons" --check'''),
         ('workspace-ui', 'node --test scripts/tests/ohos-workspace.test.mjs scripts/tests/ui-contract.test.mjs'),
         ('pdfium', 'python3 -m unittest scripts.tests.test_pdfium_recovery'),
         ('advisories', OSV + ' --lockfile=pubspec.lock --lockfile=app_ohos/pubspec.lock --lockfile=tools/color_check/pubspec.lock --lockfile=packages/vendor/webdav_client/pubspec.lock --lockfile=packages/vendor/flutter_desktop_updater/pubspec.lock')],
