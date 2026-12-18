@@ -95,7 +95,10 @@ def build(platform):
         run('Temporary Android test key', 'keytool', '-genkeypair', '-keystore', key, '-alias', 'beta',
             '-storepass', 'testing', '-keypass', 'testing', '-keyalg', 'RSA', '-dname', 'CN=Test', '-validity', '7')
         (APP / 'android/key.properties').write_text(f'storeFile={key}\nstorePassword=testing\nkeyPassword=testing\nkeyAlias=beta\n')
-    run('Flutter build', flutter, 'build', *args, '--release', '--no-pub', '--dart-define=OVERSEAS_BUILD=false')
+    # Android must regenerate the release registrant without test-only plugins.
+    if platform != 'android':
+        args.append('--no-pub')
+    run('Flutter build', flutter, 'build', *args, '--release', '--dart-define=OVERSEAS_BUILD=false')
     package, = (APP / 'build').glob(paths[platform])
     if platform == 'windows':
         with tarfile.open(ROOT / 'beta.tar.gz', 'w:gz') as archive:
