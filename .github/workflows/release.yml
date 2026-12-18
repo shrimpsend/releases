@@ -1,0 +1,36 @@
+name: Publish reviewed client draft
+on:
+  repository_dispatch:
+    types: [release]
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: release-${{ github.event.client_payload.tag || 'check' }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.actor == 'St0ff3l' && github.triggering_actor == github.actor
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 .github/publish.py --check
+
+  publish:
+    needs: check
+    if: github.event_name == 'repository_dispatch' && github.event.client_payload.target == github.sha
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 .github/publish.py
+        env:
+          GH_TOKEN: ${{ github.token }}
