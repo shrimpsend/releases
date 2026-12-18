@@ -26,3 +26,45 @@ class VerifyTest(unittest.TestCase):
         from beta import checkout
         with self.assertRaisesRegex(SystemExit, 'Invalid PR'):
             checkout(dict(sha='a'*40, pr='refs/heads/other'), verify=True)
+
+    def test_issue_retry_and_pagination(self):
+        from report import deliver
+        issues, comments = [], []
+
+        def api(path, data=None):
+            if not path:
+                return dict(private=True)
+            if path == 'issues':
+                issues.append(dict(number=2, **data))
+                return issues[-1]
+            if path.startswith('issues?'):
+                return issues
+            if path == 'issues/2/comments':
+                comments.append(data)
+                return data
+            self.assertTrue(path.startswith('issues/2/comments?'))
+            return comments
+
+        for attempt in ('1', '1', '2'):
+            deliver(api, '', 'a'*40, '123', attempt, ['x'*55000])
+        self.assertEqual((len(issues), len(comments)), (1, 4))
+        with self.assertRaises(ValueError):
+            deliver(lambda _: dict(private=False), '', 'a'*40, '123', '1', ['failed'])
+
+    def test_stale_pr_not_written(self):
+        from report import deliver
+        def api(path):
+            return dict(private=True, state='closed')
+        with self.assertRaises(ValueError):
+            deliver(api, '3', 'a'*40, '123', '1', ['failed'])
+
+    def test_only_retry_unallocated_jobs(self):
+        from retry_capacity import eligible
+        from unittest.mock import patch
+        job = dict(id=1, runner_id=None, conclusion='cancelled')
+        with patch('retry_capacity.api', return_value=[dict(message='not acquired by Runner of type hosted')]):
+            self.assertTrue(eligible([job, dict(conclusion='success')]))
+            self.assertFalse(eligible([job, dict(conclusion='failure')]))
+            self.assertFalse(eligible([dict(job, runner_id=1)]))
+        with patch('retry_capacity.api', return_value=[]):
+            self.assertFalse(eligible([job]))

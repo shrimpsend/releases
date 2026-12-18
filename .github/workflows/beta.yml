@@ -22,7 +22,7 @@ jobs:
       version: ${{ github.event.client_payload.version }}
   build:
     needs: verify
-    if: github.event.action == 'client-beta' && github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && github.triggering_actor == github.actor
+    if: github.event.action == 'client-beta' && github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]')
     environment:
       name: source-access
       deployment: false
@@ -83,7 +83,7 @@ jobs:
     if: >-
       always() && !cancelled() && github.repository == 'shrimpsend/releases' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
-      github.actor == 'St0ff3l' && github.triggering_actor == github.actor &&
+      github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]') &&
       (needs.build.result == 'success' || github.event.action == 'client-beta-draft')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -102,3 +102,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRAFT_KEY: ${{ secrets.DRAFT_KEY }}
         run: python3 .github/draft.py
+
+  report:
+    needs: [verify, build, draft]
+    if: failure() && github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    environment:
+      name: private-report
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: python3 .github/report.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIVATE_ISSUE_TOKEN: ${{ secrets.PRIVATE_ISSUE_TOKEN }}
+          REPORT_KEY: ${{ secrets.REPORT_KEY }}

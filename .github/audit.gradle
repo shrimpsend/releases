@@ -1,0 +1,11 @@
+// Materialize the resolved backend runtime graph for the offline OSV scanner.
+rootProject {
+    tasks.register('auditRuntime') {
+        doLast {
+            def modules = configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts
+                .collect { it.moduleVersion.id.toString() }.unique().sort()
+            if (!modules) throw new GradleException('Empty runtime classpath')
+            file('gradle.lockfile').text = modules.collect { it + '=runtimeClasspath' }.join('\n') + '\n'
+        }
+    }
+}

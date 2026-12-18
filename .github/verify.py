@@ -8,15 +8,27 @@ from pathlib import Path
 
 from beta import checkout, SRC
 
+OSV = '''curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64 -o ../osv
+echo "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494  ../osv" | sha256sum -c -
+chmod +x ../osv
+../osv scan source --offline-vulnerabilities --download-offline-databases'''
+
 CHECKS = {
+    'audit': [
+        ('runtime', 'cd backend && ./gradlew --no-daemon -I ../../.github/audit.gradle auditRuntime'),
+        ('advisories', OSV + ' -L package-lock.json -L web/package-lock.json -L backend/gradle.lockfile')],
+    'tools': [
+        ('markdown', 'npm ci --ignore-scripts && npm run lint:md'),
+        ('scripts', '''python3 -B -m unittest discover -s scripts/tests -v 2>&1 | tee ../python-tests.log
+grep -Eq '^Ran [1-9][0-9]* tests?' ../python-tests.log
+node --test --test-reporter=tap scripts/tests/*.test.mjs | tee ../node-tests.log
+grep -Eq '^# pass [1-9]' ../node-tests.log''')],
+
     'contracts': [
         ('icons', 'python3 scripts/sync-icons.py --check'),
         ('workspace-ui', 'node --test scripts/tests/ohos-workspace.test.mjs scripts/tests/ui-contract.test.mjs'),
         ('pdfium', 'python3 -m unittest scripts.tests.test_pdfium_recovery'),
-        ('advisories', '''curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64 -o ../osv
-echo "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494  ../osv" | sha256sum -c -
-chmod +x ../osv
-../osv scan source --offline-vulnerabilities --download-offline-databases --lockfile=pubspec.lock --lockfile=app_ohos/pubspec.lock --lockfile=tools/color_check/pubspec.lock --lockfile=packages/vendor/webdav_client/pubspec.lock --lockfile=packages/vendor/flutter_desktop_updater/pubspec.lock''')],
+        ('advisories', OSV + ' --lockfile=pubspec.lock --lockfile=app_ohos/pubspec.lock --lockfile=tools/color_check/pubspec.lock --lockfile=packages/vendor/webdav_client/pubspec.lock --lockfile=packages/vendor/flutter_desktop_updater/pubspec.lock')],
     'flutter': [
         ('resolve', '''for name in env openpanel_env feedmatter_env; do
  d=packages/shrimpsend/shrimpsend_core/lib/config
@@ -57,9 +69,7 @@ def verify(area):
             result = subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=SRC, env=env,
                                     stdout=log, stderr=subprocess.STDOUT)
             if result.returncode:
-                certs = ['.github/beta.crt']
-                if event_inputs().get('pr'):
-                    certs.append('.github/report.crt')
+                certs = ['.github/beta.crt', '.github/report.crt']
                 subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
                                 '-out', 'verify.cms', *certs], check=True,
                                input=f'{name} {result.returncode}\n'.encode() + failure_context(log))
