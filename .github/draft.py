@@ -13,6 +13,10 @@ URL = 'https://github.com/' + REPO
 PLATFORMS = {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux', 'android': 'Android', 'ios': 'iOS', 'harmonyos': 'HarmonyOS'}
 
 
+def run_titles(tag, build):
+    return f'ShrimpSend {tag}', f'Official client beta {tag} build {build}'
+
+
 def gh(*args, data=None):
     return subprocess.check_output(['gh', *args], input=data)
 
@@ -71,7 +75,7 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def stage(version, build, body, folder, target):
+def stage(version, build, body, folder, target, *, replace_hap=None):
     tag = 'v' + version
     files = sorted(folder / filename(version, p) for p in targets(version, build))
     if any(not p.is_file() or p.stat().st_size == 0 for p in files):
@@ -86,6 +90,8 @@ def stage(version, build, body, folder, target):
         draft, = matches
         if not draft['draft'] or not draft['prerelease'] or draft['author']['login'] not in ('github-actions[bot]', 'St0ff3l'):
             raise ValueError('Release is not a managed beta draft')
+    elif replace_hap:
+        raise ValueError('Replacement requires an existing draft')
     else:
         refs = api('git/matching-refs/tags/' + tag)
         if any(r['ref'] == 'refs/tags/' + tag for r in refs):
@@ -100,9 +106,20 @@ def stage(version, build, body, folder, target):
             raise ValueError('Draft changed')
         return {a['name']: a['digest'] for a in current['assets'] if a['state'] == 'uploaded'}
     uploaded = assets()
-    # Extend only the reviewed five-package draft. Never replace a binary.
+    # Ordinary retries must never replace binaries.
     hap = filename(version, 'harmonyos')
     previous = {n: d for n, d in expected.items() if n not in (hap, 'SHA256SUMS')}
+    if replace_hap and uploaded != expected:
+        # Compare the complete old manifest before replacing only the unsigned HAP.
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', replace_hap) or draft['body'].strip() != body.strip():
+            raise ValueError('Invalid HAP replacement request')
+        before = {**previous, hap: replace_hap}
+        manifest = ''.join(f'{before[n][7:]}  {n}\n' for n in sorted(before))
+        before['SHA256SUMS'] = 'sha256:' + hashlib.sha256(manifest.encode()).hexdigest()
+        if uploaded != before or assets() != before:
+            raise ValueError('Draft no longer matches the reviewed HAP and manifest')
+        gh('release', 'upload', tag, '-R', REPO, str(folder / hap), str(checks), '--clobber')
+        uploaded = assets()
     old_sums = ''.join(f'{previous[n][7:]}  {n}\n' for n in sorted(previous))
     old_digest = 'sha256:' + hashlib.sha256(old_sums.encode()).hexdigest()
     extend = len(files) == 7 and uploaded.get('SHA256SUMS') == old_digest
@@ -159,13 +176,13 @@ def package_name(artifacts, prefix, attempt):
 
 def collect(data, folder, key):
     prefix = 'beta-' + snapshot(data) + '-'
-    title = f"Official client beta v{data['version']} build {data['build']}"
+    titles = run_titles('v' + data['version'], data['build'])
     runs = json.loads(gh('api', '--paginate', '--slurp', f'repos/{REPO}/actions/workflows/beta.yml/runs?per_page=100'))
     needed = set(targets(data['version'], data['build']))
     for record in (r for page in runs for r in page['workflow_runs']):
         if not needed:
             break
-        if (record['display_title'] != title or record['head_branch'] != 'main'
+        if (record['display_title'] not in titles or record['head_branch'] != 'main'
                 or record['event'] != 'repository_dispatch' or record['actor']['login'] != 'St0ff3l'):
             continue
         run = record['id']
@@ -208,7 +225,10 @@ def main():
         key.chmod(0o600)
         collect(data, folder, key)
         key.unlink()
-        stage(version, build, body, folder, os.environ['GITHUB_SHA'])
+        replacement = data.get('replace_hap')
+        if replacement and data['platforms'] != ['harmonyos']:
+            raise ValueError('HAP replacement requires an isolated HarmonyOS build')
+        stage(version, build, body, folder, os.environ['GITHUB_SHA'], replace_hap=replacement)
 
 
 if __name__ == '__main__':

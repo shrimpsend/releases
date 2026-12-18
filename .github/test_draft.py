@@ -8,6 +8,12 @@ import draft
 
 
 class DraftTest(unittest.TestCase):
+    def test_run_titles(self):
+        titles = draft.run_titles('v1.6.12-beta.2', 84)
+        self.assertEqual(titles[0], 'ShrimpSend v1.6.12-beta.2')
+        self.assertIn('Official client beta v1.6.12-beta.2 build 84', titles)
+        self.assertNotIn('Official client beta v1.6.12-beta.2 build 83', titles)
+
     def test_partial_rerun(self):
         artifacts = [dict(name=name, expired=False) for name in
                      ('s-ios-2', 's-ios-10', 's-linux-1', 'other-linux-2')]
@@ -54,7 +60,8 @@ class DraftTest(unittest.TestCase):
                 if args[0] == 'api':
                     return json.dumps([[release]])
                 if '--clobber' in args:
-                    release['assets'] = [a for a in release['assets'] if a['name'] != 'SHA256SUMS']
+                    replacing = {Path(f).name for f in args[5:] if f != '--clobber'}
+                    release['assets'] = [a for a in release['assets'] if a['name'] not in replacing]
                 for file in args[5:]:
                     if file == '--clobber':
                         continue
@@ -76,6 +83,16 @@ class DraftTest(unittest.TestCase):
             draft.stage(version, 1, body, folder, 'main')
             self.assertEqual(len(release['assets']), 7)
             self.assertEqual(release['body'], body)
+            hap = folder / draft.filename(version, 'harmonyos')
+            old = 'sha256:' + draft.digest(hap)
+            hap.write_bytes(b'corrected')
+            with self.assertRaises(ValueError):
+                draft.stage(version, 1, body, folder, 'main')
+            with self.assertRaises(ValueError):
+                draft.stage(version, 1, body, folder, 'main', replace_hap='sha256:' + '0'*64)
+            draft.stage(version, 1, body, folder, 'main', replace_hap=old)
+            self.assertEqual(len(release['assets']), 7)
+            self.assertEqual(release['assets'][-2]['digest'], 'sha256:' + draft.digest(hap))
             release['draft'] = False
             with self.assertRaises(ValueError):
                 draft.stage(version, 1, body, folder, 'main')
