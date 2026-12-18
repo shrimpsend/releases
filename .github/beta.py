@@ -31,11 +31,22 @@ def run(stage, *args, cwd=APP, env=None):
         sys.exit(f'{stage} failed ({result.returncode})')
 
 
-def checkout(data):
-    version = data['version']
+def checkout(data, *, verify=False):
+    version = data.get('version', '')
     sha = data['sha']
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', version) or not re.fullmatch('[a-f0-9]{40}', sha):
-        sys.exit('Invalid beta request')
+    if not re.fullmatch('[a-f0-9]{40}', sha):
+        sys.exit('Invalid revision')
+    if not verify and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', version):
+        sys.exit('Expected beta')
+    pr = data.get('pr', '')
+    if verify and not version:
+        if pr and not re.fullmatch('[1-9][0-9]*', pr):
+            sys.exit('Invalid PR')
+        refs = ['refs/pull/' + pr + '/head' if pr else 'refs/heads/main']
+    else:
+        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?', version):
+            sys.exit('Invalid version')
+        refs = ['refs/heads/release/' + version, 'refs/tags/v' + version]
     key = os.environ.pop('SOURCE_DEPLOY_KEY', '')
     token = os.environ.pop('SOURCE_READ_TOKEN', '')
     with tempfile.TemporaryDirectory() as tmp:
@@ -57,15 +68,17 @@ def checkout(data):
         else:
             sys.exit('Missing source-access credential')
         SRC.mkdir()
-        run('Initialize', 'git', 'init', '-q', cwd=SRC)
-        run('Sparse setup', 'git', 'sparse-checkout', 'set', 'app', 'app_ohos', 'packages', 'shared', 'tools', 'scripts', cwd=SRC)
-        tag = 'refs/tags/v' + version
+        run('Initialize', 'git', 'init', '-q', '-b', 'empty', cwd=SRC)
+        if not verify:
+            run('Sparse setup', 'git', 'sparse-checkout', 'set', 'app', 'app_ohos', 'packages', 'shared', 'tools', 'scripts', cwd=SRC)
         run('Fetch snapshot', 'git', 'fetch', '--no-tags', '--depth=1', remote,
-            'refs/heads/release/' + version + ':refs/heads/beta', tag + ':' + tag, cwd=SRC, env=env)
-        for ref in ('refs/heads/beta', tag):
+            *(ref + ':' + ref for ref in refs), cwd=SRC, env=env)
+        for ref in refs:
             if subprocess.check_output(['git', 'rev-parse', ref + '^{commit}'], cwd=SRC, text=True).strip() != sha:
                 sys.exit('Release branch and tag must match approved revision')
         run('Checkout', 'git', 'checkout', '--detach', sha, cwd=SRC, env=env)
+    if verify:
+        return
     expected = 'version: ' + version.split('-')[0] + '+' + str(data['build'])
     if expected not in (APP / 'pubspec.yaml').read_text(encoding='utf-8').splitlines():
         sys.exit('Incorrect build version')

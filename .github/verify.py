@@ -1,0 +1,64 @@
+"""Run fixed checks without streaming private build output into public Actions."""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from beta import checkout, SRC
+
+CHECKS = {
+    'contracts': [
+        ('icons', 'python3 scripts/sync-icons.py --check'),
+        ('workspace-ui', 'node --test scripts/tests/ohos-workspace.test.mjs scripts/tests/ui-contract.test.mjs'),
+        ('pdfium', 'python3 -m unittest scripts.tests.test_pdfium_recovery'),
+        ('advisories', '''curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64 -o ../osv
+echo "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494  ../osv" | sha256sum -c -
+chmod +x ../osv
+../osv scan source --offline-vulnerabilities --download-offline-databases --lockfile=pubspec.lock --lockfile=app_ohos/pubspec.lock --lockfile=tools/color_check/pubspec.lock --lockfile=packages/vendor/webdav_client/pubspec.lock --lockfile=packages/vendor/flutter_desktop_updater/pubspec.lock''')],
+    'flutter': [
+        ('resolve', '''for name in env openpanel_env feedmatter_env; do
+ d=packages/shrimpsend/shrimpsend_core/lib/config
+ cp "$d/$name.secrets.example.dart" "$d/$name.secrets.dart"
+done
+cd app && flutter pub get --enforce-lockfile'''),
+        ('colors', '''(cd tools/color_check && dart pub get --enforce-lockfile && dart analyze)
+dart --packages=tools/color_check/.dart_tool/package_config.json tools/color_check/bin/check.dart'''),
+        ('shared', '''for p in platform core ui test_support plugins; do
+ (cd "packages/shrimpsend/shrimpsend_$p" && dart analyze)
+done'''),
+        ('analyze', 'cd app && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings'),
+        ('unit', 'cd app && flutter test --no-pub --reporter expanded'),
+        ('webdav', 'cd packages/vendor/webdav_client && dart pub get --enforce-lockfile && dart test'),
+        ('sharing', 'cd packages/vendor/flutter_sharing_intent && flutter test'),
+        ('debug', 'cd app && flutter build macos --debug --no-pub')],
+    'web': [('dependencies', 'cd web && npm ci'), ('web-tests', 'cd web && npm test'),
+            ('types', 'cd web && npx tsc --noEmit'), ('web-build', 'cd web && npm run build')],
+    'backend': [('gradle', 'cd backend && ./gradlew test bootJar --no-daemon')],
+}
+
+
+def verify(area):
+    # GitHub file commands and credentials must not reach task subprocesses.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(('GITHUB_', 'ACTIONS_', 'RUNNER_', 'GH_'))}
+    for name, command in CHECKS[area]:
+        print('Checking', name, flush=True)
+        with tempfile.TemporaryFile() as log:
+            result = subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=SRC, env=env,
+                                    stdout=log, stderr=subprocess.STDOUT)
+            if result.returncode:
+                log.seek(max(0, log.tell() - 120000))
+                certs = ['.github/beta.crt']
+                if os.environ.get('PR'):
+                    certs.append('.github/report.crt')
+                subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
+                                '-out', 'verify.cms', *certs], check=True,
+                               input=f'{name} {result.returncode}\n'.encode() + log.read())
+                sys.exit('Failed: ' + name)
+
+
+if __name__ == '__main__':
+    if sys.argv[1] == 'checkout':
+        checkout(dict(sha=os.environ['REVISION'], pr=os.environ['PR'], version=os.environ['VERSION']), verify=True)
+    else:
+        verify(sys.argv[1])

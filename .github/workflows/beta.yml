@@ -10,7 +10,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    if: github.event.action == 'client-beta'
+    uses: ./.github/workflows/verify.yml
+    permissions:
+      actions: read
+      contents: read
+    with:
+      revision: ${{ github.event.client_payload.sha }}
+      version: ${{ github.event.client_payload.version }}
   build:
+    needs: verify
     if: github.event.action == 'client-beta' && github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && github.triggering_actor == github.actor
     environment:
       name: source-access
