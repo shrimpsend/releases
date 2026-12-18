@@ -15,7 +15,14 @@ APP = SRC / 'app'
 
 
 def run(stage, *args, cwd=APP, env=None):
-    result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    capture = stage in ('Dependency resolution', 'Flutter build', 'Package')
+    result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                            stderr=subprocess.STDOUT)
+    if capture and result.returncode:
+        # Keep only the encrypted failure excerpt. Never capture checkout or credentials.
+        subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
+                        '-out', 'failure.cms', '.github/beta.crt'], cwd=ROOT, input=result.stdout[-24000:],
+                       check=True)
     if result.returncode:
         sys.exit(f'{stage} failed ({result.returncode})')
 
@@ -56,7 +63,7 @@ def checkout(data):
                 sys.exit('Release branch and tag must match approved revision')
         run('Checkout', 'git', 'checkout', '--detach', sha, cwd=SRC, env=env)
     expected = 'version: ' + version.split('-')[0] + '+' + str(data['build'])
-    if expected not in (APP / 'pubspec.yaml').read_text().splitlines():
+    if expected not in (APP / 'pubspec.yaml').read_text(encoding='utf-8').splitlines():
         sys.exit('Incorrect build version')
 
 
@@ -87,6 +94,6 @@ def build(platform):
 
 if __name__ == '__main__':
     if len(sys.argv) == 1:
-        checkout(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload'])
+        checkout(json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['client_payload'])
     else:
         build(sys.argv[1])
