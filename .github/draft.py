@@ -10,7 +10,7 @@ import tempfile
 
 REPO = 'shrimpsend/releases'
 URL = 'https://github.com/' + REPO
-PLATFORMS = {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux', 'android': 'Android', 'ios': 'iOS'}
+PLATFORMS = {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux', 'android': 'Android', 'ios': 'iOS', 'harmonyos': 'HarmonyOS'}
 
 
 def gh(*args, data=None):
@@ -25,7 +25,9 @@ def api(path, payload=None):
 
 
 def filename(version, platform):
-    ext = dict(windows='exe', macos='pkg', linux='deb', android='apk', ios='ipa')[platform]
+    ext = dict(windows='exe', macos='pkg', linux='deb', android='apk', ios='ipa', harmonyos='hap')[platform]
+    if platform == 'harmonyos':
+        platform = 'harmonyos-unsigned'
     if platform == 'macos':
         platform = 'macos-universal'
     return f'ShrimpSend-{version}-{platform}.{ext}'
@@ -44,7 +46,7 @@ def render(version, build, notes):
         rows = [f'### {label} · <a href="{URL}{guide}"><img align="texttop" width="{width}" height="19" alt="{label}" src="https://img.shields.io/badge/{badge}-0969DA?style=plastic&labelColor=555" /></a>', '',
                 '| 平台 | 类型 | 下载 |' if zh else '| Platform | Type | Download |', '| --- | --- | --- |']
         for key, name in PLATFORMS.items():
-            kind = {'android': 'APK · ARM64', 'ios': 'IPA · ' + ('未签名' if zh else 'Unsigned'),
+            kind = {'harmonyos': 'HAP · ' + ('未签名' if zh else 'Unsigned'), 'android': 'APK · ARM64', 'ios': 'IPA · ' + ('未签名' if zh else 'Unsigned'),
                     'macos': 'PKG · ARM64 + x64', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
             file = filename(version, key)
             rows.append(f'| {name} | {kind} | [{file}]({base}/{file}) |')
@@ -87,13 +89,36 @@ def stage(version, build, body, folder, target):
             raise ValueError('Draft changed')
         return {a['name']: a['digest'] for a in current['assets'] if a['state'] == 'uploaded'}
     uploaded = assets()
+    # Extend only the reviewed five-package draft. Never replace a binary.
+    hap = filename(version, 'harmonyos')
+    previous = {n: d for n, d in expected.items() if n not in (hap, 'SHA256SUMS')}
+    old_sums = ''.join(f'{previous[n][7:]}  {n}\n' for n in sorted(previous))
+    old_digest = 'sha256:' + hashlib.sha256(old_sums.encode()).hexdigest()
+    extend = uploaded.get('SHA256SUMS') == old_digest
+    if extend:
+        if any(uploaded.get(n) != d for n, d in previous.items()):
+            raise ValueError('Unverified previous packages')
+        del uploaded['SHA256SUMS']
     if any(expected.get(n) != value for n, value in uploaded.items()):
         raise ValueError('Existing assets differ. Review draft manually.')
-    missing = [str(p) for p in files if p.name not in uploaded]
+    missing = [str(p) for p in files if p.name not in uploaded and p != checks]
     if missing:
         gh('release', 'upload', tag, '-R', REPO, *missing)
+    if 'SHA256SUMS' not in uploaded:
+        current = assets()
+        if extend and current.pop('SHA256SUMS') != old_digest:
+            raise ValueError('Checksum changed')
+        if current != {n: d for n, d in expected.items() if n != 'SHA256SUMS'}:
+            raise ValueError('Incomplete packages')
+        gh('release', 'upload', tag, '-R', REPO, str(checks), *(['--clobber'] if extend else []))
     if assets() != expected:
         raise ValueError('Asset verification failed')
+    if draft.get('body', body).strip() != body.strip():
+        old_body = '\n'.join(row for row in body.splitlines() if not row.startswith('| HarmonyOS |'))
+        if draft['body'].strip() != old_body.strip() or api(path)['body'] != draft['body']:
+            raise ValueError('Review edited release notes')
+        gh('api', '-X', 'PATCH', 'repos/' + REPO + '/' + path, '--input', '-',
+           data=json.dumps(dict(body=body)).encode())
     print(draft['html_url'])
 
 

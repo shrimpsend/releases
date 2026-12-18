@@ -37,14 +37,27 @@ class DraftTest(unittest.TestCase):
             def upload(*args):
                 if args[0] == 'api':
                     return json.dumps([[release]])
+                if '--clobber' in args:
+                    release['assets'] = [a for a in release['assets'] if a['name'] != 'SHA256SUMS']
                 for file in args[5:]:
+                    if file == '--clobber':
+                        continue
                     path = Path(file)
                     release['assets'].append(dict(name=path.name, state='uploaded',
                                                   digest='sha256:'+draft.digest(path)))
             gh.side_effect = upload
             draft.stage(version, 1, body, folder, 'main')
-            self.assertEqual(len(release['assets']), 6)
+            self.assertEqual(len(release['assets']), 7)
+            self.assertIn('harmonyos-unsigned.hap', body)
+            self.assertIn('HAP · Unsigned', body)
             draft.stage(version, 1, body, folder, 'main')
+            release['assets'] = [a for a in release['assets'] if not a['name'].endswith('.hap')]
+            sums = ''.join(line for line in (folder/'SHA256SUMS').read_text().splitlines(True)
+                           if not line.endswith('.hap\n'))
+            import hashlib
+            release['assets'][-1]['digest'] = 'sha256:' + hashlib.sha256(sums.encode()).hexdigest()
+            draft.stage(version, 1, body, folder, 'main')
+            self.assertEqual(len(release['assets']), 7)
             release['draft'] = False
             with self.assertRaises(ValueError):
                 draft.stage(version, 1, body, folder, 'main')

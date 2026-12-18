@@ -100,7 +100,24 @@ def checkout(data, *, verify=False):
         sys.exit('Incorrect build version')
 
 
+def harmony():
+    app = SRC / 'app_ohos'
+    run('Flutter build', 'bash', 'scripts/flutter-ohos.sh', 'build', '--release', '--no-codesign',
+        '--dart-define=OVERSEAS_BUILD=false', '--dart-define=API_URL_PROD_CN=https://api.xiachuan.net',
+        '--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net',
+        '--dart-define=WEB_URL=https://xiachuan.net', cwd=SRC)
+    run('HarmonyOS lockfiles', 'git', 'diff', '--exit-code', 'pubspec.lock',
+        'ohos/oh-package-lock.json5', cwd=app)
+    package, = (app / 'ohos/entry/build/default/outputs/default').glob('*-unsigned.hap')
+    with zipfile.ZipFile(package) as hap:
+        if hap.testzip() or b'https://api.xiachuan.net' not in hap.read('libs/arm64-v8a/libapp.so'):
+            sys.exit('Invalid HarmonyOS package')
+    return package
+
+
 def build(platform):
+    if platform == 'harmonyos':
+        return archive_package(platform, harmony())
     config = SRC / 'packages/shrimpsend/shrimpsend_core/lib/config'
     for name in ('env', 'openpanel_env', 'feedmatter_env'):
         shutil.copyfile(config / f'{name}.secrets.example.dart', config / f'{name}.secrets.dart')
@@ -145,11 +162,18 @@ def build(platform):
     if b'https://api.xiachuan.net' not in binary:
         sys.exit('Official login endpoint missing from AOT output')
     print('Official API verified in release binary')
+    archive_package(platform, package)
+
+
+def archive_package(platform, package):
     data = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['client_payload']
     version = data['version']
     with zipfile.ZipFile('packages.zip', 'x') as archive:
         output = ROOT / filename(version, platform)
-        make_package(platform, package, version, data['build'], output, APP)
+        if platform == 'harmonyos':
+            shutil.copyfile(package, output)
+        else:
+            make_package(platform, package, version, data['build'], output, APP)
         archive.write(output, output.name)
     run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'packages.zip', '-outform', 'DER',
         '-out', 'beta.cms', '.github/draft.crt', cwd=ROOT)

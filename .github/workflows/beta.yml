@@ -30,8 +30,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ github.event.client_payload.platforms || fromJSON('["macos","ios","linux","windows","android"]') }}
-    runs-on: ${{ fromJSON('{"macos":"macos-26","ios":"macos-26","linux":"ubuntu-24.04","windows":"windows-2022","android":"ubuntu-24.04"}')[matrix.platform] }}
+        platform: ${{ github.event.client_payload.platforms || fromJSON('["macos","ios","linux","windows","android","harmonyos"]') }}
+    runs-on: ${{ fromJSON('{"macos":"macos-26","ios":"macos-26","linux":"ubuntu-24.04","windows":"windows-2022","android":"ubuntu-24.04","harmonyos":"ubuntu-24.04"}')[matrix.platform] }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,7 +42,10 @@ jobs:
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
         run: python3 .github/beta.py
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      - if: matrix.platform == 'harmonyos'
+        run: bash .github/harmony.sh
+      - if: matrix.platform != 'harmonyos'
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.41.3'
           channel: stable
@@ -94,7 +97,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify all five platforms and stage unpublished draft
+      - name: Verify all platforms and stage unpublished draft
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_KEY: ${{ secrets.DRAFT_KEY }}
