@@ -113,13 +113,18 @@ def stage(version, build, body, folder, target):
         gh('release', 'upload', tag, '-R', REPO, str(checks), *(['--clobber'] if extend else []))
     if assets() != expected:
         raise ValueError('Asset verification failed')
-    if draft.get('body', body).strip() != body.strip():
+    if draft['body'].strip() != body.strip():
         old_body = '\n'.join(row for row in body.splitlines() if not row.startswith('| HarmonyOS |'))
         if draft['body'].strip() != old_body.strip() or api(path)['body'] != draft['body']:
             raise ValueError('Review edited release notes')
+        assets()
         gh('api', '-X', 'PATCH', 'repos/' + REPO + '/' + path, '--input', '-',
-           data=json.dumps(dict(body=body)).encode())
-    print(draft['html_url'])
+           data=json.dumps(dict(body=body, tag_name=tag, draft=True, prerelease=True)).encode())
+    current = api(path)
+    if (not current['draft'] or not current['prerelease'] or current['tag_name'] != tag
+            or current['body'].strip() != body.strip()):
+        raise ValueError('Draft metadata changed')
+    print(current['html_url'])
 
 
 def snapshot(data):

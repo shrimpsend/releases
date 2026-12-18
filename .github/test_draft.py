@@ -22,7 +22,7 @@ class DraftTest(unittest.TestCase):
     def test_resume(self, gh, api):
         version = '1.2.3-beta.1'
         body = draft.render(version, 1, '{{downloads_zh}}\n{{downloads_en}}')
-        release = dict(id=1, tag_name='v'+version, draft=True, prerelease=True,
+        release = dict(id=1, body=body, tag_name='v'+version, draft=True, prerelease=True,
                        author=dict(login='github-actions[bot]'), assets=[], html_url='draft')
         gh.return_value = json.dumps([[release]])
         api.return_value = release
@@ -34,7 +34,12 @@ class DraftTest(unittest.TestCase):
                 (folder/name).write_bytes(b'test')
             self.assertIn('macos-universal.pkg', body)
             self.assertNotIn('.dmg', body)
-            def upload(*args):
+            def upload(*args, data=None):
+                if data:
+                    payload = json.loads(data)
+                    self.assertEqual(payload, dict(body=body, tag_name='v'+version, draft=True, prerelease=True))
+                    release.update(payload)
+                    return
                 if args[0] == 'api':
                     return json.dumps([[release]])
                 if '--clobber' in args:
@@ -54,10 +59,12 @@ class DraftTest(unittest.TestCase):
             release['assets'] = [a for a in release['assets'] if not a['name'].endswith('.hap')]
             sums = ''.join(line for line in (folder/'SHA256SUMS').read_text().splitlines(True)
                            if not line.endswith('.hap\n'))
+            release['body'] = '\n'.join(line for line in body.splitlines() if not line.startswith('| HarmonyOS |'))
             import hashlib
             release['assets'][-1]['digest'] = 'sha256:' + hashlib.sha256(sums.encode()).hexdigest()
             draft.stage(version, 1, body, folder, 'main')
             self.assertEqual(len(release['assets']), 7)
+            self.assertEqual(release['body'], body)
             release['draft'] = False
             with self.assertRaises(ValueError):
                 draft.stage(version, 1, body, folder, 'main')
