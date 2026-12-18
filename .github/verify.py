@@ -1,4 +1,5 @@
 """Run fixed checks without streaming private build output into public Actions."""
+import json
 import os
 import subprocess
 import sys
@@ -49,7 +50,7 @@ def verify(area):
             if result.returncode:
                 log.seek(max(0, log.tell() - 120000))
                 certs = ['.github/beta.crt']
-                if os.environ.get('PR'):
+                if event_inputs().get('pr'):
                     certs.append('.github/report.crt')
                 subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
                                 '-out', 'verify.cms', *certs], check=True,
@@ -57,8 +58,15 @@ def verify(area):
                 sys.exit('Failed: ' + name)
 
 
+def event_inputs():
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    return event.get('inputs') or event['client_payload']
+
+
 if __name__ == '__main__':
     if sys.argv[1] == 'checkout':
-        checkout(dict(sha=os.environ['REVISION'], pr=os.environ['PR'], version=os.environ['VERSION']), verify=True)
+        data = event_inputs()
+        checkout(dict(sha=data.get('revision') or data.get('sha'), pr=data.get('pr', ''),
+                      version=data.get('version', '')), verify=True)
     else:
         verify(sys.argv[1])
