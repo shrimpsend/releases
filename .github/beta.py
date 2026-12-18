@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 
 ROOT = Path.cwd()
@@ -96,7 +97,11 @@ def build(platform):
         (APP / 'android/key.properties').write_text(f'storeFile={key}\nstorePassword=testing\nkeyPassword=testing\nkeyAlias=beta\n')
     run('Flutter build', flutter, 'build', *args, '--release', '--no-pub', '--dart-define=OVERSEAS_BUILD=false')
     package, = (APP / 'build').glob(paths[platform])
-    run('Package', 'tar', '-czf', ROOT / 'beta.tar.gz', '-C', package.parent, package.name)
+    if platform == 'windows':
+        with tarfile.open(ROOT / 'beta.tar.gz', 'w:gz') as archive:
+            archive.add(package, arcname=package.name)
+    else:
+        run('Package', 'tar', '-czf', ROOT / 'beta.tar.gz', '-C', package.parent, package.name)
     run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'beta.tar.gz', '-outform', 'DER',
         '-out', 'beta.cms', '.github/beta.crt', cwd=ROOT)
 
