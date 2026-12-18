@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from draft import filename, variants, snapshot
+from draft import filename, snapshot
 from package_beta import package as make_package
 import tempfile
 
@@ -119,10 +119,9 @@ def build(platform):
     data = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['client_payload']
     version = data['version']
     with zipfile.ZipFile('packages.zip', 'x') as archive:
-        for variant in variants(platform):
-            output = ROOT / filename(version, variant)
-            make_package(variant, package, version, data['build'], output, APP)
-            archive.write(output, output.name)
+        output = ROOT / filename(version, platform)
+        make_package(platform, package, version, data['build'], output, APP)
+        archive.write(output, output.name)
     run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'packages.zip', '-outform', 'DER',
         '-out', 'beta.cms', '.github/draft.crt', cwd=ROOT)
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:

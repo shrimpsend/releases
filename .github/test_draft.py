@@ -20,10 +20,11 @@ class DraftTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             for platform in draft.PLATFORMS:
-                for variant in draft.variants(platform):
-                    name = draft.filename(version, variant)
-                    self.assertEqual(body.count('/'+name), 2)
-                    (folder/name).write_bytes(b'test')
+                name = draft.filename(version, platform)
+                self.assertEqual(body.count('/'+name), 2)
+                (folder/name).write_bytes(b'test')
+            self.assertIn('macos-universal.pkg', body)
+            self.assertNotIn('.dmg', body)
             def upload(*args):
                 if args[0] == 'api':
                     return json.dumps([[release]])
@@ -33,7 +34,7 @@ class DraftTest(unittest.TestCase):
                                                   digest='sha256:'+draft.digest(path)))
             gh.side_effect = upload
             draft.stage(version, 1, body, folder, 'main')
-            self.assertEqual(len(release['assets']), 7)
+            self.assertEqual(len(release['assets']), 6)
             draft.stage(version, 1, body, folder, 'main')
             release['draft'] = False
             with self.assertRaises(ValueError):
