@@ -24,12 +24,10 @@ def api(path, payload=None):
     return json.loads(gh(*args, data=json.dumps(payload).encode() if payload else None))
 
 
-def variants(platform):
-    return ('macos-arm64', 'macos-x64') if platform == 'macos' else (platform,)
-
-
 def filename(version, platform):
-    ext = dict(windows='exe', macos='dmg', linux='deb', android='apk', ios='ipa')[platform.split('-')[0]]
+    ext = dict(windows='exe', macos='pkg', linux='deb', android='apk', ios='ipa')[platform]
+    if platform == 'macos':
+        platform = 'macos-universal'
     return f'ShrimpSend-{version}-{platform}.{ext}'
 
 
@@ -47,13 +45,9 @@ def render(version, build, notes):
                 '| 平台 | 类型 | 下载 |' if zh else '| Platform | Type | Download |', '| --- | --- | --- |']
         for key, name in PLATFORMS.items():
             kind = {'android': 'APK · ARM64', 'ios': 'IPA · ' + ('未签名' if zh else 'Unsigned'),
-                    'macos': 'DMG · ad hoc', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
-            links = []
-            for variant in variants(key):
-                file = filename(version, variant)
-                text = {'macos-arm64': 'Apple Silicon (ARM64)', 'macos-x64': 'Intel (x64)'}.get(variant, file)
-                links.append(f'[{text}]({base}/{file})')
-            rows.append(f'| {name} | {kind} | {" · ".join(links)} |')
+                    'macos': 'PKG · ARM64 + x64', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
+            file = filename(version, key)
+            rows.append(f'| {name} | {kind} | [{file}]({base}/{file}) |')
         rows += ['', f'Build {build} · [SHA-256]({base}/SHA256SUMS)']
         notes = notes.replace(marker, '\n'.join(rows))
     return notes.strip()
@@ -66,7 +60,7 @@ def digest(path):
 
 def stage(version, build, body, folder, target):
     tag = 'v' + version
-    files = sorted(folder / filename(version, p) for platform in PLATFORMS for p in variants(platform))
+    files = sorted(folder / filename(version, p) for p in PLATFORMS)
     if any(not p.is_file() or p.stat().st_size == 0 for p in files):
         raise ValueError('Missing platform')
     checks = folder / 'SHA256SUMS'
@@ -137,7 +131,7 @@ def collect(data, folder, key):
             subprocess.run(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'DER', '-inkey', key,
                             '-in', dest / 'beta.cms', '-out', archive], check=True)
             with zipfile.ZipFile(archive) as z:
-                expected = [filename(data['version'], variant) for variant in variants(platform)]
+                expected = [filename(data['version'], platform)]
                 if sorted(z.namelist()) != sorted(expected):
                     raise ValueError('Unexpected package list')
                 for file in expected:

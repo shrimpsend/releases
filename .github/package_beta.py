@@ -13,10 +13,9 @@ def package(platform, source, version, build, output, app):
         raise ValueError('Invalid beta')
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        if platform in ('macos-arm64', 'macos-x64'):
-            arch = 'arm64' if platform.endswith('arm64') else 'x86_64'
+        if platform == 'macos':
             bundle = root / source.name
-            subprocess.run(['ditto', '--arch', arch, source, bundle], check=True)
+            subprocess.run(['ditto', source, bundle], check=True)
             subprocess.run(['codesign', '--force', '--sign', '-', '--entitlements',
                             app / 'macos/Runner/Release.entitlements', bundle], check=True)
             subprocess.run(['codesign', '--verify', '--deep', '--strict', bundle], check=True)
@@ -26,13 +25,11 @@ def package(platform, source, version, build, output, app):
                 with binary.open('rb') as stream:
                     magic = stream.read(4).hex()
                 if magic in ('cffaedfe', 'cafebabe', 'cafebabf', 'cefaedfe'):
-                    if subprocess.check_output(['lipo', '-archs', binary], text=True).strip() != arch:
-                        raise ValueError('Unexpected architecture in macOS bundle')
-            (root / 'Applications').symlink_to('/Applications')
-            subprocess.run(['hdiutil', 'create', '-volname', 'ShrimpSend Beta', '-srcfolder', root,
-                            '-format', 'UDZO', output], check=True)
-            subprocess.run(['codesign', '--sign', '-', output], check=True)
-            subprocess.run(['hdiutil', 'verify', output], check=True)
+                    archs = subprocess.check_output(['lipo', '-archs', binary], text=True).split()
+                    if not {'arm64', 'x86_64'}.issubset(archs):
+                        raise ValueError('Both Mac architectures required')
+            subprocess.run(['productbuild', '--component', bundle, '/Applications', output], check=True)
+            subprocess.run(['pkgutil', '--payload-files', output], check=True, stdout=subprocess.DEVNULL)
         elif platform == 'windows':
             if not (source / '虾传.exe').is_file() or not (source / 'flutter_windows.dll').is_file():
                 raise ValueError('Missing executable or Flutter runtime')
