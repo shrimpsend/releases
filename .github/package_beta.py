@@ -1,7 +1,7 @@
 """Turn Flutter release output into platform-specific beta packages."""
 from pathlib import Path
 import os
-import re
+from draft import targets
 import shutil
 import subprocess
 import tempfile
@@ -9,7 +9,7 @@ import zipfile
 
 
 def package(platform, source, version, build, output, app):
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+', version) or not str(build).isdigit():
+    if platform not in targets(version, build):
         raise ValueError('Invalid beta')
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)

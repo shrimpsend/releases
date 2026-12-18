@@ -24,6 +24,17 @@ def api(path, payload=None):
     return json.loads(gh(*args, data=json.dumps(payload).encode() if payload else None))
 
 
+def targets(version, build):
+    match = re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*(?:\.patch\.([a-z]+)\.([1-9][0-9]*))?', version)
+    if not match or type(build) is not int or build <= 0:
+        raise ValueError('Invalid beta')
+    if not match[1]:
+        return PLATFORMS
+    if match[1] not in PLATFORMS or int(match[2]) != build:
+        raise ValueError('Wrong patch platform or build')
+    return {match[1]: PLATFORMS[match[1]]}
+
+
 def filename(version, platform):
     ext = dict(windows='exe', macos='pkg', linux='deb', android='apk', ios='ipa', harmonyos='hap')[platform]
     if platform == 'harmonyos':
@@ -45,7 +56,7 @@ def render(version, build, notes):
             if zh else ('Downloads', 'English-Getting_Started', '#send-your-first-file', 145))
         rows = [f'### {label} · <a href="{URL}{guide}"><img align="texttop" width="{width}" height="19" alt="{label}" src="https://img.shields.io/badge/{badge}-0969DA?style=plastic&labelColor=555" /></a>', '',
                 '| 平台 | 类型 | 下载 |' if zh else '| Platform | Type | Download |', '| --- | --- | --- |']
-        for key, name in PLATFORMS.items():
+        for key, name in targets(version, build).items():
             kind = {'harmonyos': 'HAP · ' + ('未签名' if zh else 'Unsigned'), 'android': 'APK · ARM64', 'ios': 'IPA · ' + ('未签名' if zh else 'Unsigned'),
                     'macos': 'PKG · ARM64 + x64', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
             file = filename(version, key)
@@ -62,7 +73,7 @@ def digest(path):
 
 def stage(version, build, body, folder, target):
     tag = 'v' + version
-    files = sorted(folder / filename(version, p) for p in PLATFORMS)
+    files = sorted(folder / filename(version, p) for p in targets(version, build))
     if any(not p.is_file() or p.stat().st_size == 0 for p in files):
         raise ValueError('Missing platform')
     checks = folder / 'SHA256SUMS'
@@ -94,7 +105,7 @@ def stage(version, build, body, folder, target):
     previous = {n: d for n, d in expected.items() if n not in (hap, 'SHA256SUMS')}
     old_sums = ''.join(f'{previous[n][7:]}  {n}\n' for n in sorted(previous))
     old_digest = 'sha256:' + hashlib.sha256(old_sums.encode()).hexdigest()
-    extend = uploaded.get('SHA256SUMS') == old_digest
+    extend = len(files) == 7 and uploaded.get('SHA256SUMS') == old_digest
     if extend:
         if any(uploaded.get(n) != d for n, d in previous.items()):
             raise ValueError('Unverified previous packages')
@@ -128,9 +139,8 @@ def stage(version, build, body, folder, target):
 
 
 def snapshot(data):
-    if (not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', data['version'])
-            or not re.fullmatch('[0-9a-f]{40}', data['sha'])
-            or type(data['build']) is not int or data['build'] <= 0):
+    targets(data['version'], data['build'])
+    if not re.fullmatch('[0-9a-f]{40}', data['sha']):
         raise ValueError('Invalid snapshot')
     return hashlib.sha256(f"{data['version']}:{data['build']}:{data['sha']}".encode()).hexdigest()
 
@@ -151,7 +161,7 @@ def collect(data, folder, key):
     prefix = 'beta-' + snapshot(data) + '-'
     title = f"Official client beta v{data['version']} build {data['build']}"
     runs = json.loads(gh('api', '--paginate', '--slurp', f'repos/{REPO}/actions/workflows/beta.yml/runs?per_page=100'))
-    needed = set(PLATFORMS)
+    needed = set(targets(data['version'], data['build']))
     for record in (r for page in runs for r in page['workflow_runs']):
         if not needed:
             break

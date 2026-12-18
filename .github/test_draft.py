@@ -17,6 +17,17 @@ class DraftTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             draft.package_name(artifacts, 's-linux-', 2)
 
+    def test_patch(self):
+        version = '1.6.12-beta.2.patch.windows.85'
+        self.assertEqual(list(draft.targets(version, 85)), ['windows'])
+        body = draft.render(version, 85, '{{downloads_zh}}\n{{downloads_en}}')
+        self.assertEqual(body.count('.exe]'), 2)
+        self.assertNotIn('.apk', body)
+        with self.assertRaises(ValueError):
+            draft.targets(version, 84)
+        with self.assertRaises(ValueError):
+            draft.targets(version.replace('windows', 'web'), 85)
+
     @patch('draft.api')
     @patch('draft.gh')
     def test_resume(self, gh, api):

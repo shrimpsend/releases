@@ -17,7 +17,7 @@ def api(path, data=None):
 
 def validate(request, draft, head):
     tag = request['tag']
-    match = re.fullmatch(r'v([0-9]+\.[0-9]+\.[0-9]+)(-(?:beta|rc)\.[1-9][0-9]*)?', tag)
+    match = re.fullmatch(r'v([0-9]+\.[0-9]+\.[0-9]+)(?:(-(?:beta|rc)\.[1-9][0-9]*)|-patch\.(windows|macos|linux|android)\.([1-9][0-9]*))?', tag)
     if not match or not draft['draft'] or draft['tag_name'] != tag:
         raise ValueError('Expected an unpublished versioned draft')
     preview = bool(match[2])
@@ -34,6 +34,15 @@ def validate(request, draft, head):
                 r'Shrimpsend(?:Setup-cn-|-android-cn-direct-arm64-v8a-|-macos-cn-(?:universal|arm64|x64)-|-linux-cn-(?:arm64|x64)-)'
                 + re.escape(match[1]) + r'\.[0-9]+\.(?:apk|exe|pkg|deb)', name):
             raise ValueError('Unexpected asset')
+        if match[3] and name != 'SHA256SUMS':
+            pattern = {
+                'windows': r'ShrimpsendSetup-cn-{}\.exe',
+                'android': r'Shrimpsend-android-cn-direct-arm64-v8a-{}\.apk',
+                'macos': r'Shrimpsend-macos-cn-(?:universal|arm64|x64)-{}\.pkg',
+                'linux': r'Shrimpsend-linux-cn-(?:arm64|x64)-{}\.deb',
+            }[match[3]]
+            if not re.fullmatch(pattern.format(re.escape(match[1] + '.' + match[4])), name):
+                raise ValueError('Wrong patch platform or build')
         if not re.fullmatch(r'sha256:[0-9a-f]{64}', asset['digest'] or ''):
             raise ValueError('Missing GitHub checksum')
         files[name] = asset['digest'][7:]
@@ -56,7 +65,12 @@ def publish():
     refs = api('git/matching-refs/tags/' + request['tag'])
     if api('commits/main')['sha'] != head or any(r['ref'] == 'refs/tags/' + request['tag'] for r in refs):
         raise ValueError('Public main moved or tag exists')
-    result = api(path, {'draft': False, 'make_latest': 'false' if preview else 'true'})
+    patch = '-patch.' in request['tag']
+    if patch:
+        base = api('releases/tags/' + request['tag'].split('-patch.')[0])
+        if base['draft'] or base['prerelease']:
+            raise ValueError('Expected a published stable base')
+    result = api(path, {'draft': False, 'make_latest': 'false' if preview or patch else 'true'})
     if result['draft'] or api('git/ref/tags/' + request['tag'])['object']['sha'] != head:
         raise ValueError('Check published release and tag')
     print(result['html_url'])
@@ -72,6 +86,15 @@ def check():
                  assets=[dict(name=n, state='uploaded', size=1, digest='sha256:' + digest)
                          for n, digest in [(name, 'a' * 64), ('SHA256SUMS', hashlib.sha256(sums.encode()).hexdigest())]])
     assert validate(request, draft, 'test')
+    for platform in ('windows', 'linux'):
+        tag = 'v1.2.3-patch.' + platform + '.4'
+        patch = dict(draft, tag_name=tag, name='ShrimpSend ' + tag, prerelease=False)
+        try:
+            preview = validate(dict(request, tag=tag), patch, 'test')
+        except ValueError:
+            assert platform == 'linux'
+        else:
+            assert platform == 'windows' and not preview
     for change in [dict(draft=False), dict(prerelease=False), dict(body='changed'), dict(target_commitish='other')]:
         try:
             validate(request, dict(draft, **change), 'test')
