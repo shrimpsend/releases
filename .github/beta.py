@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from draft import filename, snapshot
+from draft import filename, snapshot, targets
 from package_beta import package as make_package
 import tempfile
 
@@ -68,15 +68,20 @@ def checkout(data, *, verify=False):
     sha = data['sha']
     if not re.fullmatch('[a-f0-9]{40}', sha):
         sys.exit('Invalid revision')
-    if not verify and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*', version):
-        sys.exit('Expected beta')
+    if not verify:
+        try:
+            allowed = targets(version, data.get('build'))
+        except ValueError:
+            sys.exit('Expected beta with a matching build')
+        if len(allowed) == 1 and data.get('platforms') != list(allowed):
+            sys.exit('Patch requires exactly its selected platform')
     pr = data.get('pr', '')
     if verify and not version:
         if pr and not re.fullmatch('[1-9][0-9]*', pr):
             sys.exit('Invalid PR')
         refs = ['refs/pull/' + pr + '/head' if pr else 'refs/heads/main']
     else:
-        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?', version):
+        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?(?:[.-]patch\.(?:macos|ios|windows|linux|android|harmonyos)\.[1-9][0-9]*)?', version):
             sys.exit('Invalid version')
         refs = ['refs/heads/release/' + version, 'refs/tags/v' + version]
     with source_access() as (remote, env):
