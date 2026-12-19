@@ -1,5 +1,6 @@
 """Client-only beta CI. Keep checkout, compiler output and plaintext packages on the runner."""
 import base64
+import hashlib
 from contextlib import contextmanager
 import json
 import os
@@ -122,19 +123,52 @@ def checkout(data, *, verify=False):
         sys.exit('Incorrect build version')
 
 
+def offline_key():
+    # Earlier release snapshots have no verifier and must remain rebuildable.
+    if not (SRC / 'packages/shrimpsend/shrimpsend_core/lib/services/offline_grant.dart').is_file():
+        return ''
+    mode = os.getenv('OFFLINE_LICENSE_MODE_CN') or 'offline'
+    if mode == 'online-only':
+        print('Explicit online-only build')
+        return ''
+    if mode != 'offline':
+        sys.exit('Invalid OFFLINE_LICENSE_MODE_CN')
+    key = os.getenv('OFFLINE_LICENSE_PUBLIC_KEY_CN', '')
+    try:
+        raw = base64.b64decode(key, validate=True)
+        if len(raw) != 32 or base64.b64encode(raw).decode() != key:
+            raise ValueError
+    except ValueError:
+        sys.exit('Expected OFFLINE_LICENSE_PUBLIC_KEY_CN (32 bytes, standard Base64)')
+    if hashlib.sha256(raw).hexdigest() != os.getenv('OFFLINE_LICENSE_PUBLIC_KEY_SHA256_CN'):
+        sys.exit('Check OFFLINE_LICENSE_PUBLIC_KEY_SHA256_CN against the official server')
+    return key
+
+
+def build_defines(key):
+    return (*CN_DEFINES, f'--dart-define=OFFLINE_LICENSE_PUBLIC_KEY={key}') if key else CN_DEFINES
+
+
+def check_offline_key(binary, key):
+    if key and key.encode() not in binary:
+        sys.exit('Offline license public key missing from AOT output')
+
+
 def harmony():
+    key = offline_key()
     app = SRC / 'app_ohos'
     # Older release tags predate the scripts directory split.
     launcher = 'scripts/client/flutter-ohos.sh'
     if not (SRC / launcher).is_file():
         launcher = 'scripts/flutter-ohos.sh'
     run('Flutter build', 'bash', launcher, 'build', '--release', '--no-codesign',
-        *CN_DEFINES, cwd=SRC)
+        *build_defines(key), cwd=SRC)
     run('HarmonyOS lockfiles', 'git', 'diff', '--exit-code', 'pubspec.lock',
         'ohos/oh-package-lock.json5', cwd=app)
     package, = (app / 'ohos/entry/build/default/outputs/default').glob('*-unsigned.hap')
     with zipfile.ZipFile(package) as hap:
         binary = hap.read('libs/arm64-v8a/libapp.so')
+        check_offline_key(binary, key)
         if (hap.testzip() or b'https://api.xiachuan.net' not in binary
                 or b'wss://api.xiachuan.net/wkws' not in binary):
             sys.exit('Invalid HarmonyOS package')
@@ -144,6 +178,7 @@ def harmony():
 def build(platform):
     if platform == 'harmonyos':
         return archive_package(platform, harmony())
+    public_key = offline_key()
     config = SRC / 'packages/shrimpsend/shrimpsend_core/lib/config'
     for name in ('env', 'openpanel_env', 'feedmatter_env'):
         shutil.copyfile(config / f'{name}.secrets.example.dart', config / f'{name}.secrets.dart')
@@ -173,7 +208,7 @@ def build(platform):
     if platform != 'android':
         args.append('--no-pub')
     run('Flutter build', flutter, 'build', *args, '--release',
-        *CN_DEFINES)
+        *build_defines(public_key))
     package, = (APP / 'build').glob(paths[platform])
     if platform == 'android':
         with zipfile.ZipFile(package) as apk:
@@ -182,6 +217,7 @@ def build(platform):
         binary = (package / dict(macos='Contents/Frameworks/App.framework/App',
                                  ios='Frameworks/App.framework/App', windows='data/app.so',
                                  linux='lib/libapp.so')[platform]).read_bytes()
+    check_offline_key(binary, public_key)
     if b'https://api.xiachuan.net' not in binary:
         sys.exit('Official login endpoint missing from AOT output')
     print('Official API verified in release binary')
