@@ -105,6 +105,45 @@ class VerifyTest(unittest.TestCase):
         with patch('retry_capacity.api', return_value=[]):
             self.assertFalse(eligible([job]))
 
+    def test_offline_key_is_pinned_for_all_beta_builds(self):
+        import base64
+        import hashlib
+        import os
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import patch
+        import beta
+
+        raw = bytes(range(32))
+        key = base64.b64encode(raw).decode()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(beta, 'SRC', Path(tmp)), patch.dict(os.environ, clear=True):
+            self.assertEqual(beta.offline_key(), '')
+            verifier = beta.SRC / 'packages/shrimpsend/shrimpsend_core/lib/services/offline_grant.dart'
+            verifier.parent.mkdir(parents=True)
+            verifier.touch()
+            for invalid in ('', 'bad!', 'YQ==', key):
+                os.environ['OFFLINE_LICENSE_PUBLIC_KEY_CN'] = invalid
+                with self.assertRaises(SystemExit):
+                    beta.offline_key()
+            os.environ['OFFLINE_LICENSE_PUBLIC_KEY_SHA256_CN'] = hashlib.sha256(raw).hexdigest()
+            self.assertIn('--dart-define=OFFLINE_LICENSE_PUBLIC_KEY=' + key, beta.build_defines(beta.offline_key()))
+            with patch.object(beta, 'run') as run, patch.object(beta.shutil, 'copyfile'):
+                with self.assertRaises(ValueError):
+                    beta.harmony()
+                self.assertIn('--dart-define=OFFLINE_LICENSE_PUBLIC_KEY=' + key, run.call_args_list[0].args)
+                run.reset_mock()
+                with patch.object(beta, 'APP', beta.SRC), self.assertRaises(ValueError):
+                    beta.build('linux')
+                self.assertIn('--dart-define=OFFLINE_LICENSE_PUBLIC_KEY=' + key, run.call_args_list[-1].args)
+            beta.check_offline_key(b'prefix' + key.encode(), key)
+            with self.assertRaises(SystemExit):
+                beta.check_offline_key(b'wrong', key)
+            os.environ['OFFLINE_LICENSE_MODE_CN'] = 'online-only'
+            self.assertEqual(beta.build_defines(beta.offline_key()), beta.CN_DEFINES)
+            os.environ['OFFLINE_LICENSE_MODE_CN'] = 'typo'
+            with self.assertRaises(SystemExit):
+                beta.offline_key()
+
     def test_harmony_rejects_root_websocket(self):
         import tempfile
         import zipfile
