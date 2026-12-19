@@ -1,6 +1,6 @@
 import io
 import unittest
-from verify import CHECKS, RESOLVE, failure_context
+from verify import CHECKS, RESOLVE, failure_context, flutter_files
 from report import summary
 
 
@@ -21,8 +21,25 @@ class VerifyTest(unittest.TestCase):
             self.assertEqual(CHECKS[area][0], RESOLVE)
         for index in range(3):
             area = f'flutter-unit-{index + 1}'
-            self.assertIn(f'--total-shards=3 --shard-index={index}', dict(CHECKS[area])['unit'])
+            self.assertIn('"$@"', dict(CHECKS[area])['unit'])
             self.assertEqual(summary(area, 'unit 1\nprivate'), f'{area} / unit (exit 1)')
+
+    def test_flutter_files_partition(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            with self.assertRaises(ValueError):
+                flutter_files(app, 'flutter-unit-1')
+            folder = app / 'test' / 'nested tests'
+            folder.mkdir(parents=True)
+            expected = [Path('test/nested tests') / f'{i}_test.dart' for i in range(7)]
+            for path in reversed(expected):
+                (app / path).touch()
+            (folder / 'helper.dart').touch()
+            for i in range(3):
+                self.assertEqual(flutter_files(app, f'flutter-unit-{i+1}'), expected[i::3])
 
     def test_private_diagnostics(self):
         log = 'types 2\n/private/Folder/widget.test.ts:42:8 TS2322 Bearer secret @someone https://secret'
