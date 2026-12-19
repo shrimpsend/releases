@@ -1,10 +1,29 @@
 import io
 import unittest
-from verify import failure_context
+from verify import CHECKS, RESOLVE, failure_context
 from report import summary
 
 
 class VerifyTest(unittest.TestCase):
+    def test_parallel_flutter(self):
+        import json
+        import re
+        from pathlib import Path
+
+        workflow = Path(__file__).with_name('workflows').joinpath('verify.yml').read_text()
+        matrix = next(line for line in workflow.splitlines() if 'area: ${{' in line)
+        full, audit, client = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
+        self.assertCountEqual(full, CHECKS.keys())
+        self.assertEqual(audit, ['audit'])
+        self.assertCountEqual(client, ['contracts', 'flutter', 'flutter-debug',
+                                       'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
+        for area in set(client) - {'contracts'}:
+            self.assertEqual(CHECKS[area][0], RESOLVE)
+        for index in range(3):
+            area = f'flutter-unit-{index + 1}'
+            self.assertIn(f'--total-shards=3 --shard-index={index}', dict(CHECKS[area])['unit'])
+            self.assertEqual(summary(area, 'unit 1\nprivate'), f'{area} / unit (exit 1)')
+
     def test_private_diagnostics(self):
         log = 'types 2\n/private/Folder/widget.test.ts:42:8 TS2322 Bearer secret @someone https://secret'
         self.assertEqual(summary('web', log), 'web / types (exit 2)\nwidget.test.ts:42:8\nTS2322')
