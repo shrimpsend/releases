@@ -13,6 +13,12 @@ echo "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494  ../osv" 
 chmod +x ../osv
 ../osv scan source --offline-vulnerabilities --download-offline-databases'''
 
+RESOLVE = ('resolve', '''for name in env openpanel_env feedmatter_env; do
+ d=packages/shrimpsend/shrimpsend_core/lib/config
+ cp "$d/$name.secrets.example.dart" "$d/$name.secrets.dart"
+done
+cd app && flutter pub get --enforce-lockfile''')
+
 CHECKS = {
     'audit': [
         ('runtime', 'cd backend && ./gradlew --no-daemon -I ../../.github/audit.gradle auditRuntime'),
@@ -32,21 +38,26 @@ python3 "$icons" --check'''),
         ('pdfium', 'python3 -m unittest scripts.tests.test_pdfium_recovery'),
         ('advisories', OSV + ' --lockfile=pubspec.lock --lockfile=app_ohos/pubspec.lock --lockfile=tools/color_check/pubspec.lock --lockfile=packages/vendor/webdav_client/pubspec.lock --lockfile=packages/vendor/flutter_desktop_updater/pubspec.lock')],
     'flutter': [
-        ('resolve', '''for name in env openpanel_env feedmatter_env; do
- d=packages/shrimpsend/shrimpsend_core/lib/config
- cp "$d/$name.secrets.example.dart" "$d/$name.secrets.dart"
-done
-cd app && flutter pub get --enforce-lockfile'''),
+        RESOLVE,
         ('colors', '''(cd tools/color_check && dart pub get --enforce-lockfile && dart analyze)
 dart --packages=tools/color_check/.dart_tool/package_config.json tools/color_check/bin/check.dart'''),
         ('shared', '''for p in platform core ui test_support plugins; do
  (cd "packages/shrimpsend/shrimpsend_$p" && dart analyze)
 done'''),
         ('analyze', 'cd app && flutter analyze --no-pub --no-fatal-infos --no-fatal-warnings'),
-        ('unit', 'cd app && flutter test --no-pub --reporter expanded'),
         ('webdav', 'cd packages/vendor/webdav_client && dart pub get --enforce-lockfile && dart test'),
         ('sharing', 'cd packages/vendor/flutter_sharing_intent && flutter test'),
+    ],
+    'flutter-debug': [
+        RESOLVE,
         ('debug', 'cd app && flutter build macos --debug --no-pub')],
+    **{
+        f'flutter-unit-{index + 1}': [
+            RESOLVE,
+            ('unit', f'cd app && flutter test --no-pub --reporter expanded --total-shards=3 --shard-index={index}'),
+        ]
+        for index in range(3)
+    },
     'web': [('dependencies', 'cd web && npm ci'), ('web-tests', 'cd web && npm test'),
             ('types', 'cd web && npx tsc --noEmit'), ('web-build', 'cd web && npm run build')],
     'backend': [('gradle', 'cd backend && ./gradlew test bootJar --no-daemon')],

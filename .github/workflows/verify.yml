@@ -43,8 +43,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter","web","backend","tools","audit"]' || inputs.scope == 'audit' && '["audit"]' || '["contracts","flutter"]') }}
-    runs-on: ${{ matrix.area == 'flutter' && 'macos-26' || 'ubuntu-24.04' }}
+        area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter-debug","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","web","backend","tools","audit"]' || inputs.scope == 'audit' && '["audit"]' || '["contracts","flutter-debug","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3"]') }}
+    runs-on: ${{ startsWith(matrix.area, 'flutter') && 'macos-26' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -53,7 +53,7 @@ jobs:
         env:
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
         run: python3 .github/verify.py checkout
-      - if: matrix.area == 'flutter'
+      - if: startsWith(matrix.area, 'flutter')
         uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc
         with:
           flutter-version: '3.41.3'
