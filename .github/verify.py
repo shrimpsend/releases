@@ -54,7 +54,7 @@ done'''),
     **{
         f'flutter-unit-{index + 1}': [
             RESOLVE,
-            ('unit', f'cd app && flutter test --no-pub --reporter expanded --total-shards=3 --shard-index={index}'),
+            ('unit', 'cd app && flutter test --no-pub --reporter expanded "$@"'),
         ]
         for index in range(3)
     },
@@ -73,13 +73,28 @@ def failure_context(log):
     return first + log.read()
 
 
+def flutter_files(app, area):
+    # Native sharding loads every suite before splitting its cases in Flutter 3.41.
+    files = sorted(path.relative_to(app) for path in (app / 'test').rglob('*_test.dart') if path.is_file())
+    index = int(area.rsplit('-', 1)[1]) - 1
+    shard = files[index::3]
+    if not shard:
+        raise ValueError('Empty Flutter shard')
+    return shard
+
+
 def verify(area):
     # GitHub file commands and credentials must not reach task subprocesses.
     env = {k: v for k, v in os.environ.items() if not k.startswith(('GITHUB_', 'ACTIONS_', 'RUNNER_', 'GH_'))}
     for name, command in CHECKS[area]:
         print('Checking', name, flush=True)
         with tempfile.TemporaryFile() as log:
-            result = subprocess.run(['bash', '-eo', 'pipefail', '-c', command], cwd=SRC, env=env,
+            args = ['bash', '-eo', 'pipefail', '-c', command]
+            if name == 'unit':
+                files = flutter_files(SRC / 'app', area)
+                print(f'Testing {len(files)} files', flush=True)
+                args.extend(['flutter-test', *files])
+            result = subprocess.run(args, cwd=SRC, env=env,
                                     stdout=log, stderr=subprocess.STDOUT)
             if result.returncode:
                 certs = ['.github/beta.crt', '.github/report.crt']
