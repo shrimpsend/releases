@@ -62,7 +62,7 @@ def render(version, build, notes):
         label, badge, guide, width = (
             ('下载地址', '%E4%B8%AD%E6%96%87-%E4%BD%BF%E7%94%A8%E6%8C%87%E5%8D%97', '/blob/main/README.zh-CN.md', 93)
             if zh else ('Downloads', 'English-Getting_Started', '#send-your-first-file', 145))
-        rows = [f'### {label} · <a href="{URL}{guide}"><img align="texttop" width="{width}" height="19" alt="{label}" src="https://img.shields.io/badge/{badge}-0969DA?style=plastic&labelColor=555" /></a>', '',
+        rows = [f'**{label}** · <a href="{URL}{guide}"><img align="texttop" width="{width}" height="19" alt="{label}" src="https://img.shields.io/badge/{badge}-0969DA?style=plastic&labelColor=555" /></a>', '',
                 '| 平台 | 类型 | 下载 |' if zh else '| Platform | Type | Download |', '| --- | --- | --- |']
         for key, name in targets(version, build).items():
             kind = {'android': 'APK · ARM64', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
