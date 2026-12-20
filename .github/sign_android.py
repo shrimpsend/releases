@@ -1,5 +1,6 @@
 """Sign the direct APK on a clean runner without a source checkout."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,11 +24,17 @@ def check_identity(badging, version, build):
 
 
 def check_certificate(report, expected):
-    certificates = re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)', report)
     if re.fullmatch(r'(?:[0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2}', expected.strip()):
         expected = expected.replace(':', '')
-    if expected.strip().lower() != CERT or certificates != [CERT]:
-        raise ValueError('Signing identity differs from the installed release')
+    if expected.strip().lower() != CERT:
+        raise ValueError('Unexpected configured certificate')
+    certificates = re.findall(r'-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----', report, re.S)
+    if len(certificates) != 1:
+        raise ValueError('Expected one verified signing certificate')
+    der = base64.b64decode(''.join(certificates[0].split()), validate=True)
+    if hashlib.sha256(der).hexdigest() != CERT:
+        raise ValueError('APK certificate differs from the installed release')
+    print('Verified the original Android certificate')
 
 
 def main():
@@ -64,7 +71,7 @@ def main():
         subprocess.run([tools / 'apksigner', 'sign', '--ks', store, '--ks-key-alias', os.environ['ANDROID_KEY_ALIAS'],
                         '--ks-pass', 'env:ANDROID_STORE_PASSWORD', '--key-pass', 'env:ANDROID_KEY_PASSWORD',
                         '--out', apk, source], check=True, stderr=subprocess.DEVNULL)
-        report = subprocess.check_output([tools / 'apksigner', 'verify', '--print-certs', apk], text=True)
+        report = subprocess.check_output([tools / 'apksigner', 'verify', '--print-certs-pem', apk], text=True)
         check_certificate(report, os.environ['ANDROID_CERT_SHA256'])
         subprocess.run([tools / 'zipalign', '-c', '-P', '16', '4', apk], check=True)
         with zipfile.ZipFile(root / 'signed.zip', 'x') as archive:

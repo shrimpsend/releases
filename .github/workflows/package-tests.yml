@@ -19,3 +19,24 @@ jobs:
           persist-credentials: false
       - run: ./.github/check-inno.ps1
         shell: pwsh
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the runner's APK certificate output with a disposable test key
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          keytool -genkeypair -alias probe -keystore probe.jks -storepass testing -keypass testing -keyalg RSA -dname CN=Probe -validity 1
+          keytool -exportcert -alias probe -keystore probe.jks -storepass testing -file probe.der
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.example.probe"><uses-sdk android:minSdkVersion="28"/><application/></manifest>' > AndroidManifest.xml
+          "$tools/aapt2" link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o probe.apk
+          "$tools/apksigner" sign --min-sdk-version 28 --ks probe.jks --ks-pass pass:testing probe.apk
+          "$tools/apksigner" verify --min-sdk-version 28 --print-certs-pem probe.apk > report.txt
+          PYTHONPATH=.github python3 - <<'PY'
+          import hashlib, sign_android
+          from pathlib import Path
+          sign_android.CERT = hashlib.sha256(Path('probe.der').read_bytes()).hexdigest()
+          sign_android.check_certificate(Path('report.txt').read_text(), sign_android.CERT)
+          PY

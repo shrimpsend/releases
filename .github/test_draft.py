@@ -98,12 +98,17 @@ class DraftTest(unittest.TestCase):
         for bad in (badging + " 'x86'", badging.replace('85', '84'), badging.replace('app', 'app.local')):
             with self.assertRaises(ValueError):
                 check_identity(bad, '1.7.0', 85)
-        report = 'Signer #1 certificate SHA-256 digest: ' + CERT
-        check_certificate(report, CERT)
-        check_certificate(report, bytes.fromhex(CERT).hex(':').upper())
-        for wrong in ('', report + '\n' + report, report.replace(CERT, '0'*64)):
+        import hashlib
+        report = 'Signer (minSdkVersion=28, maxSdkVersion=2147483647)\n-----BEGIN CERTIFICATE-----\nYQ==\n-----END CERTIFICATE-----'
+        fingerprint = hashlib.sha256(b'a').hexdigest()
+        with patch('sign_android.CERT', fingerprint):
+            check_certificate(report, fingerprint)
+            check_certificate(report, bytes.fromhex(fingerprint).hex(':').upper())
+            for wrong in ('', report + '\n' + report, report.replace('YQ==', 'Yg==')):
+                with self.assertRaises(ValueError):
+                    check_certificate(wrong, fingerprint)
             with self.assertRaises(ValueError):
-                check_certificate(wrong, CERT)
+                check_certificate(report, CERT)
         body = draft.render('1.7.0', 85, '{{downloads_zh}}\n{{downloads_en}}')
         self.assertIn('ShrimpsendSetup-cn-1.7.0.85.exe', body)
         self.assertIn('Shrimpsend-android-cn-direct-arm64-v8a-1.7.0.85.apk', body)
