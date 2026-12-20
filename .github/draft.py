@@ -10,7 +10,7 @@ import tempfile
 
 REPO = 'shrimpsend/releases'
 URL = 'https://github.com/' + REPO
-PLATFORMS = {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux', 'android': 'Android', 'ios': 'iOS', 'harmonyos': 'HarmonyOS'}
+PLATFORMS = {'windows': 'Windows', 'linux': 'Linux', 'android': 'Android'}
 
 
 def run_titles(tag, build):
@@ -30,6 +30,8 @@ def api(path, payload=None):
 
 def targets(version, build):
     match = re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*(?:\.patch\.([a-z]+)\.([1-9][0-9]*))?', version)
+    if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) and type(build) is int and build > 74:
+        return PLATFORMS
     if not match or type(build) is not int or build <= 0:
         raise ValueError('Invalid beta')
     if not match[1]:
@@ -39,12 +41,14 @@ def targets(version, build):
     return {match[1]: PLATFORMS[match[1]]}
 
 
-def filename(version, platform):
-    ext = dict(windows='exe', macos='pkg', linux='deb', android='apk', ios='ipa', harmonyos='hap')[platform]
-    if platform == 'harmonyos':
-        platform = 'harmonyos-unsigned'
-    if platform == 'macos':
-        platform = 'macos-universal'
+def filename(version, platform, build=None):
+    if '-' not in version:
+        targets(version, build)
+        stem = {'windows': 'ShrimpsendSetup-cn', 'linux': 'Shrimpsend-linux-cn-x64',
+                'android': 'Shrimpsend-android-cn-direct-arm64-v8a'}[platform]
+        ext = {'windows': 'exe', 'linux': 'deb', 'android': 'apk'}[platform]
+        return f'{stem}-{version}.{build}.{ext}'
+    ext = dict(windows='exe', linux='deb', android='apk')[platform]
     return f'ShrimpSend-{version}-{platform}.{ext}'
 
 
@@ -61,9 +65,8 @@ def render(version, build, notes):
         rows = [f'### {label} · <a href="{URL}{guide}"><img align="texttop" width="{width}" height="19" alt="{label}" src="https://img.shields.io/badge/{badge}-0969DA?style=plastic&labelColor=555" /></a>', '',
                 '| 平台 | 类型 | 下载 |' if zh else '| Platform | Type | Download |', '| --- | --- | --- |']
         for key, name in targets(version, build).items():
-            kind = {'harmonyos': 'HAP · ' + ('未签名' if zh else 'Unsigned'), 'android': 'APK · ARM64', 'ios': 'IPA · ' + ('未签名' if zh else 'Unsigned'),
-                    'macos': 'PKG · ARM64 + x64', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
-            file = filename(version, key)
+            kind = {'android': 'APK · ARM64', 'windows': 'EXE · x64', 'linux': 'DEB · amd64'}[key]
+            file = filename(version, key, build)
             rows.append(f'| {name} | {kind} | [{file}]({base}/{file}) |')
         rows += ['', f'Build {build} · [SHA-256]({base}/SHA256SUMS)']
         notes = notes.replace(marker, '\n'.join(rows))
@@ -75,9 +78,10 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def stage(version, build, body, folder, target, *, replace_hap=None):
+def stage(version, build, body, folder, target):
     tag = 'v' + version
-    files = sorted(folder / filename(version, p) for p in targets(version, build))
+    preview = '-beta.' in version
+    files = sorted(folder / filename(version, p, build) for p in targets(version, build))
     if any(not p.is_file() or p.stat().st_size == 0 for p in files):
         raise ValueError('Missing platform')
     checks = folder / 'SHA256SUMS'
@@ -88,16 +92,16 @@ def stage(version, build, body, folder, target, *, replace_hap=None):
     matches = [r for page in existing for r in page if r['tag_name'] == tag]
     if matches:
         draft, = matches
-        if not draft['draft'] or not draft['prerelease'] or draft['author']['login'] not in ('github-actions[bot]', 'St0ff3l'):
+        if not draft['draft'] or draft['prerelease'] != preview or draft['author']['login'] not in ('github-actions[bot]', 'St0ff3l'):
             raise ValueError('Release is not a managed beta draft')
-    elif replace_hap:
-        raise ValueError('Replacement requires an existing draft')
+        if draft['body'].strip() != body.strip():
+            raise ValueError('Review edited release notes')
     else:
         refs = api('git/matching-refs/tags/' + tag)
         if any(r['ref'] == 'refs/tags/' + tag for r in refs):
             raise ValueError('Existing tag')
         draft = api('releases', dict(tag_name=tag, target_commitish=target, draft=True,
-                                    prerelease=True, name='ShrimpSend ' + version.replace('-beta.', ' Beta ') + f' ({build})',
+                                    prerelease=preview, name='ShrimpSend ' + tag,
                                     body=body))
     path = 'releases/' + str(draft['id'])
     def assets():
@@ -107,26 +111,6 @@ def stage(version, build, body, folder, target, *, replace_hap=None):
         return {a['name']: a['digest'] for a in current['assets'] if a['state'] == 'uploaded'}
     uploaded = assets()
     # Ordinary retries must never replace binaries.
-    hap = filename(version, 'harmonyos')
-    previous = {n: d for n, d in expected.items() if n not in (hap, 'SHA256SUMS')}
-    if replace_hap and uploaded != expected:
-        # Compare the complete old manifest before replacing only the unsigned HAP.
-        if not re.fullmatch(r'sha256:[0-9a-f]{64}', replace_hap) or draft['body'].strip() != body.strip():
-            raise ValueError('Invalid HAP replacement request')
-        before = {**previous, hap: replace_hap}
-        manifest = ''.join(f'{before[n][7:]}  {n}\n' for n in sorted(before))
-        before['SHA256SUMS'] = 'sha256:' + hashlib.sha256(manifest.encode()).hexdigest()
-        if uploaded != before or assets() != before:
-            raise ValueError('Draft no longer matches the reviewed HAP and manifest')
-        gh('release', 'upload', tag, '-R', REPO, str(folder / hap), str(checks), '--clobber')
-        uploaded = assets()
-    old_sums = ''.join(f'{previous[n][7:]}  {n}\n' for n in sorted(previous))
-    old_digest = 'sha256:' + hashlib.sha256(old_sums.encode()).hexdigest()
-    extend = len(files) == 7 and uploaded.get('SHA256SUMS') == old_digest
-    if extend:
-        if any(uploaded.get(n) != d for n, d in previous.items()):
-            raise ValueError('Unverified previous packages')
-        del uploaded['SHA256SUMS']
     if any(expected.get(n) != value for n, value in uploaded.items()):
         raise ValueError('Existing assets differ. Review draft manually.')
     missing = [str(p) for p in files if p.name not in uploaded and p != checks]
@@ -134,22 +118,13 @@ def stage(version, build, body, folder, target, *, replace_hap=None):
         gh('release', 'upload', tag, '-R', REPO, *missing)
     if 'SHA256SUMS' not in uploaded:
         current = assets()
-        if extend and current.pop('SHA256SUMS') != old_digest:
-            raise ValueError('Checksum changed')
         if current != {n: d for n, d in expected.items() if n != 'SHA256SUMS'}:
             raise ValueError('Incomplete packages')
-        gh('release', 'upload', tag, '-R', REPO, str(checks), *(['--clobber'] if extend else []))
+        gh('release', 'upload', tag, '-R', REPO, str(checks))
     if assets() != expected:
         raise ValueError('Asset verification failed')
-    if draft['body'].strip() != body.strip():
-        old_body = '\n'.join(row for row in body.splitlines() if not row.startswith('| HarmonyOS |'))
-        if draft['body'].strip() != old_body.strip() or api(path)['body'] != draft['body']:
-            raise ValueError('Review edited release notes')
-        assets()
-        gh('api', '-X', 'PATCH', 'repos/' + REPO + '/' + path, '--input', '-',
-           data=json.dumps(dict(body=body, tag_name=tag, draft=True, prerelease=True)).encode())
     current = api(path)
-    if (not current['draft'] or not current['prerelease'] or current['tag_name'] != tag
+    if (not current['draft'] or current['prerelease'] != preview or current['tag_name'] != tag
             or current['body'].strip() != body.strip()):
         raise ValueError('Draft metadata changed')
     print(current['html_url'])
@@ -196,14 +171,17 @@ def collect(data, folder, key):
                 raise ValueError('Incomplete platform: ' + platform)
             if artifacts is None:
                 artifacts = api(f'actions/runs/{run}/artifacts?per_page=100')['artifacts']
-            name = package_name(artifacts, prefix + platform + '-', record['run_attempt'])
+            suffix = '-inno6-' if platform == 'windows' else '-'
+            if platform == 'android' and '-' not in data['version']:
+                suffix = '-signed-'
+            name = package_name(artifacts, prefix + platform + suffix, record['run_attempt'])
             dest = folder / platform
             gh('run', 'download', str(run), '-R', REPO, '-n', name, '-D', str(dest))
             archive = dest / 'packages.zip'
             subprocess.run(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'DER', '-inkey', key,
                             '-in', dest / 'beta.cms', '-out', archive], check=True)
             with zipfile.ZipFile(archive) as z:
-                expected = [filename(data['version'], platform)]
+                expected = [filename(data['version'], platform, data['build'])]
                 if sorted(z.namelist()) != sorted(expected):
                     raise ValueError('Unexpected package list')
                 for file in expected:
@@ -225,10 +203,7 @@ def main():
         key.chmod(0o600)
         collect(data, folder, key)
         key.unlink()
-        replacement = data.get('replace_hap')
-        if replacement and data['platforms'] != ['harmonyos']:
-            raise ValueError('HAP replacement requires an isolated HarmonyOS build')
-        stage(version, build, body, folder, os.environ['GITHUB_SHA'], replace_hap=replacement)
+        stage(version, build, body, folder, os.environ['GITHUB_SHA'])
 
 
 if __name__ == '__main__':

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from draft import filename, snapshot, targets
+from draft import PLATFORMS, filename, snapshot, targets
 from package_beta import package as make_package
 import tempfile
 
@@ -73,7 +73,7 @@ def checkout(data, *, verify=False):
         try:
             allowed = targets(version, data.get('build'))
         except ValueError:
-            sys.exit('Expected beta with a matching build')
+            sys.exit('Expected release with a matching build')
         if len(allowed) == 1 and data.get('platforms') != list(allowed):
             sys.exit('Patch requires exactly its selected platform')
     pr = data.get('pr', '')
@@ -154,30 +154,9 @@ def check_offline_key(binary, key):
         sys.exit('Offline license public key missing from AOT output')
 
 
-def harmony():
-    key = offline_key()
-    app = SRC / 'app_ohos'
-    # Older release tags predate the scripts directory split.
-    launcher = 'scripts/client/flutter-ohos.sh'
-    if not (SRC / launcher).is_file():
-        launcher = 'scripts/flutter-ohos.sh'
-    run('Flutter build', 'bash', launcher, 'build', '--release', '--no-codesign',
-        *build_defines(key), cwd=SRC)
-    run('HarmonyOS lockfiles', 'git', 'diff', '--exit-code', 'pubspec.lock',
-        'ohos/oh-package-lock.json5', cwd=app)
-    package, = (app / 'ohos/entry/build/default/outputs/default').glob('*-unsigned.hap')
-    with zipfile.ZipFile(package) as hap:
-        binary = hap.read('libs/arm64-v8a/libapp.so')
-        check_offline_key(binary, key)
-        if (hap.testzip() or b'https://api.xiachuan.net' not in binary
-                or b'wss://api.xiachuan.net/wkws' not in binary):
-            sys.exit('Invalid HarmonyOS package')
-    return package
-
-
 def build(platform):
-    if platform == 'harmonyos':
-        return archive_package(platform, harmony())
+    if platform not in PLATFORMS:
+        sys.exit('Unsupported build platform')
     public_key = offline_key()
     config = SRC / 'packages/shrimpsend/shrimpsend_core/lib/config'
     for name in ('env', 'openpanel_env', 'feedmatter_env'):
@@ -185,11 +164,8 @@ def build(platform):
     flutter = shutil.which('flutter')
     run('Dependency resolution', flutter, 'pub', 'get', '--enforce-lockfile')
     args = [platform]
-    paths = dict(macos='macos/Build/Products/Release/Shrimpsend.app', ios='ios/iphoneos/*.app',
-                 windows='windows/x64/runner/Release', linux='linux/x64/release/bundle',
+    paths = dict(windows='windows/x64/runner/Release', linux='linux/x64/release/bundle',
                  android='app/outputs/flutter-apk/app-direct-release.apk')
-    if platform == 'ios':
-        args += ['--flavor', 'cn', '--no-codesign']
     if platform == 'android':
         # Beta 1's wrapper checksum has one extra trailing character. Keep verification enabled.
         wrapper = APP / 'android/gradle/wrapper/gradle-wrapper.properties'
@@ -214,8 +190,7 @@ def build(platform):
         with zipfile.ZipFile(package) as apk:
             binary = apk.read('lib/arm64-v8a/libapp.so')
     else:
-        binary = (package / dict(macos='Contents/Frameworks/App.framework/App',
-                                 ios='Frameworks/App.framework/App', windows='data/app.so',
+        binary = (package / dict(windows='data/app.so',
                                  linux='lib/libapp.so')[platform]).read_bytes()
     check_offline_key(binary, public_key)
     if b'https://api.xiachuan.net' not in binary:
@@ -228,14 +203,12 @@ def archive_package(platform, package):
     data = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))['client_payload']
     version = data['version']
     with zipfile.ZipFile('packages.zip', 'x') as archive:
-        output = ROOT / filename(version, platform)
-        if platform == 'harmonyos':
-            shutil.copyfile(package, output)
-        else:
-            make_package(platform, package, version, data['build'], output, APP)
+        output = ROOT / filename(version, platform, data['build'])
+        make_package(platform, package, version, data['build'], output, APP)
         archive.write(output, output.name)
+    cert = 'android-transport' if platform == 'android' and '-' not in version else 'draft'
     run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'packages.zip', '-outform', 'DER',
-        '-out', 'beta.cms', '.github/draft.crt', cwd=ROOT)
+        '-out', 'beta.cms', f'.github/{cert}.crt', cwd=ROOT)
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
         print('snapshot=' + snapshot(data), file=out)
 

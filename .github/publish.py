@@ -23,7 +23,7 @@ def validate(request, draft, head):
     preview = bool(match[2])
     if (draft['target_commitish'] != head or request['target'] != head
             or draft['prerelease'] != preview or draft['name'] != 'ShrimpSend ' + tag
-            or draft['author']['login'] != 'St0ff3l'):
+            or draft['author']['login'] not in ('St0ff3l', 'github-actions[bot]')):
         raise ValueError('Draft identity or channel changed')
     files = {}
     for asset in draft['assets']:
