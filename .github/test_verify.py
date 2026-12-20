@@ -17,6 +17,8 @@ class VerifyTest(unittest.TestCase):
         self.assertEqual(audit, ['audit'])
         self.assertCountEqual(client, ['contracts', 'flutter', 'flutter-debug',
                                        'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
+        self.assertIn("exclude:\n          - area: ${{ github.event_name == 'repository_dispatch' "
+                      "&& github.event.action == 'client-beta' && 'flutter-debug' || 'none' }}", workflow)
         for area in set(client) - {'contracts'}:
             self.assertEqual(CHECKS[area][0], RESOLVE)
         for index in range(3):
