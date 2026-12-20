@@ -30,13 +30,17 @@ def run(stage, *args, cwd=APP, env=None):
     result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                             stderr=subprocess.STDOUT)
     if capture and result.returncode:
-        # Keep only the encrypted failure excerpt. Never capture checkout or credentials.
-        errors = b'\n'.join(line for line in result.stdout.splitlines() if b'error:' in line.lower())
-        subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
-                        '-out', 'failure.cms', '.github/beta.crt'], cwd=ROOT, input=errors[:12000] + b"\n" + result.stdout[-24000:],
-                       check=True)
+        encrypt_failure(result.stdout)
     if result.returncode:
         sys.exit(f'{stage} failed ({result.returncode})')
+
+
+def encrypt_failure(log):
+    # Keep only the encrypted failure excerpt. Never capture checkout or credentials.
+    errors = b'\n'.join(line for line in log.splitlines() if b'error:' in line.lower())
+    subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
+                    '-out', 'failure.cms', '.github/beta.crt'], cwd=ROOT, input=errors[:12000] + b"\n" + log[-24000:],
+                   check=True)
 
 
 @contextmanager
@@ -204,7 +208,11 @@ def archive_package(platform, package):
     version = data['version']
     with zipfile.ZipFile('packages.zip', 'x') as archive:
         output = ROOT / filename(version, platform, data['build'])
-        make_package(platform, package, version, data['build'], output, APP)
+        try:
+            make_package(platform, package, version, data['build'], output, APP)
+        except subprocess.CalledProcessError as error:
+            encrypt_failure((error.stdout or b'') + (error.stderr or b''))
+            sys.exit('Packaging failed')
         archive.write(output, output.name)
     cert = 'android-transport' if platform == 'android' and '-' not in version else 'draft'
     run('Encrypt', 'openssl', 'cms', '-encrypt', '-binary', '-aes256', '-in', 'packages.zip', '-outform', 'DER',
