@@ -53,9 +53,9 @@ class VerifyTest(unittest.TestCase):
         self.assertTrue(excerpt.startswith(b'failed [E]') and excerpt.endswith(b'end'))
         self.assertEqual(failure_context(io.BytesIO(b'short')), b'short')
 
-    def test_beta_build_rejects_non_beta(self):
+    def test_build_requires_build_number(self):
         from beta import checkout
-        with self.assertRaisesRegex(SystemExit, 'Expected beta'):
+        with self.assertRaisesRegex(SystemExit, 'Expected release'):
             checkout(dict(version='1.6.12', sha='a'*40))
 
     def test_verification_checkout_requires_valid_pr(self):
@@ -128,10 +128,6 @@ class VerifyTest(unittest.TestCase):
             os.environ['OFFLINE_LICENSE_PUBLIC_KEY_SHA256_CN'] = hashlib.sha256(raw).hexdigest()
             self.assertIn('--dart-define=OFFLINE_LICENSE_PUBLIC_KEY=' + key, beta.build_defines(beta.offline_key()))
             with patch.object(beta, 'run') as run, patch.object(beta.shutil, 'copyfile'):
-                with self.assertRaises(ValueError):
-                    beta.harmony()
-                self.assertIn('--dart-define=OFFLINE_LICENSE_PUBLIC_KEY=' + key, run.call_args_list[0].args)
-                run.reset_mock()
                 with patch.object(beta, 'APP', beta.SRC), self.assertRaises(ValueError):
                     beta.build('linux')
                 self.assertIn('--dart-define=OFFLINE_LICENSE_PUBLIC_KEY=' + key, run.call_args_list[-1].args)
@@ -144,34 +140,11 @@ class VerifyTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 beta.offline_key()
 
-    def test_harmony_rejects_root_websocket(self):
-        import tempfile
-        import zipfile
-        from pathlib import Path
-        from unittest.mock import patch
+    def test_manual_platforms_never_build(self):
         import beta
-        url = b'wss://api.xiachuan.net'
-        with tempfile.TemporaryDirectory() as tmp, patch.object(beta, 'SRC', Path(tmp)), patch.object(beta, 'run') as run:
-            folder = Path(tmp) / 'app_ohos/ohos/entry/build/default/outputs/default'
-            folder.mkdir(parents=True)
-            hap = folder / 'entry-default-unsigned.hap'
-            for suffix in (b'', b'/wkws'):
-                with zipfile.ZipFile(hap, 'w') as archive:
-                    archive.writestr('libs/arm64-v8a/libapp.so', b'https://api.xiachuan.net ' + url + suffix)
-                if not suffix:
-                    with self.assertRaises(SystemExit):
-                        beta.harmony()
-                else:
-                    self.assertEqual(beta.harmony(), hap)
-                    self.assertIn('scripts/flutter-ohos.sh', run.call_args_list[0].args)
-                    launcher = Path(tmp) / 'scripts/client/flutter-ohos.sh'
-                    launcher.parent.mkdir(parents=True)
-                    launcher.touch()
-                    run.reset_mock()
-                    self.assertEqual(beta.harmony(), hap)
-                    self.assertIn('scripts/client/flutter-ohos.sh', run.call_args_list[0].args)
-            self.assertIn('--dart-define=WUKONGIM_WS_PROD_CN=wss://api.xiachuan.net/wkws',
-                          run.call_args_list[0].args)
+        for platform in ('harmonyos', 'ios', 'macos'):
+            with self.assertRaisesRegex(SystemExit, 'Unsupported build platform'):
+                beta.build(platform)
 
 
 class WatchTest(unittest.TestCase):

@@ -1,4 +1,4 @@
-name: Client beta
+name: Client packages
 run-name: "ShrimpSend v${{ github.event.client_payload.version }}"
 on:
   repository_dispatch:
@@ -18,6 +18,7 @@ jobs:
       actions: read
       contents: read
     with:
+      scope: ${{ contains(github.event.client_payload.version, '-beta.') && 'client' || 'all' }}
       revision: ${{ github.event.client_payload.sha }}
       version: ${{ github.event.client_payload.version }}
   build:
@@ -30,8 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: ${{ github.event.client_payload.platforms || fromJSON('["macos","ios","linux","windows","android","harmonyos"]') }}
-    runs-on: ${{ fromJSON('{"macos":"macos-26","ios":"macos-26","linux":"ubuntu-24.04","windows":"windows-2022","android":"ubuntu-24.04","harmonyos":"ubuntu-24.04"}')[matrix.platform] }}
+        platform: ${{ github.event.client_payload.platforms || fromJSON('["windows","linux","android"]') }}
+    runs-on: ${{ fromJSON('{"linux":"ubuntu-24.04","windows":"windows-2022","android":"ubuntu-24.04"}')[matrix.platform] }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,10 +43,7 @@ jobs:
           SOURCE_DEPLOY_KEY: ${{ secrets.SOURCE_DEPLOY_KEY }}
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
         run: python3 .github/beta.py
-      - if: matrix.platform == 'harmonyos'
-        run: bash .github/harmony.sh
-      - if: matrix.platform != 'harmonyos'
-        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: '3.41.3'
           channel: stable
@@ -55,11 +53,12 @@ jobs:
       - if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          if (!(Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis -y --no-progress
-            "${env:ProgramFiles(x86)}\NSIS" >> $env:GITHUB_PATH
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) {
+            choco install innosetup --version=6.4.3 -y --no-progress
           }
-      - name: Build and encrypt test package
+          if ((Get-Item $compiler).VersionInfo.FileMajorPart -ne 6) { throw "Inno Setup 6 required" }
+      - name: Build and encrypt package
         id: package
         shell: bash
         env:
@@ -76,17 +75,52 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: beta-${{ steps.package.outputs.snapshot }}-${{ matrix.platform }}-${{ github.run_attempt }}
+          name: beta-${{ steps.package.outputs.snapshot }}-${{ matrix.platform }}-${{ matrix.platform == 'windows' && 'inno6-' || '' }}${{ github.run_attempt }}
+          path: beta.cms
+          if-no-files-found: error
+          retention-days: 7
+
+  sign-android:
+    needs: build
+    if: >-
+      always() && !cancelled() && github.event.action == 'client-beta' &&
+      github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' &&
+      github.ref_protected && github.actor == 'St0ff3l' && github.triggering_actor == github.actor &&
+      !contains(github.event.client_payload.version, '-') && contains(github.event.client_payload.platforms, 'android') &&
+      (needs.build.result == 'success' || needs.build.result == 'failure')
+    runs-on: ubuntu-24.04
+    environment: production-signing-android-cn
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID_TRANSPORT_KEY: ${{ secrets.ANDROID_TRANSPORT_KEY }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: python3 .github/sign_android.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.sign.outputs.prefix }}${{ github.run_attempt }}
           path: beta.cms
           if-no-files-found: error
           retention-days: 7
 
   draft:
-    needs: build
+    needs: [build, sign-android]
     if: >-
       always() && !cancelled() && github.repository == 'shrimpsend/releases' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]') &&
+      (needs.sign-android.result == 'success' || needs.sign-android.result == 'skipped') &&
       (needs.build.result == 'success' || github.event.action == 'client-beta-draft')
     runs-on: ubuntu-24.04
     timeout-minutes: 20

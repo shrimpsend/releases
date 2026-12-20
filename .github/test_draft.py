@@ -23,6 +23,25 @@ class DraftTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             draft.package_name(artifacts, 's-linux-', 2)
 
+    @patch('package_beta.subprocess.run')
+    def test_windows_inno(self, run):
+        from package_beta import package
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp)
+            for name in ('虾传.exe', 'flutter_windows.dll'):
+                (app / name).touch()
+            dist = app / 'dist/1.6.12.85'
+            dist.mkdir(parents=True)
+            (dist / 'ShrimpsendSetup-cn-1.6.12.85-test.exe').write_bytes(b'installer')
+            output = app / 'windows.exe'
+            package('windows', app, '1.6.12-beta.2.patch.windows.85', 85, output, app)
+            run.assert_called_once_with(['pwsh', '-NoProfile', '-File', app / 'scripts/package_windows.ps1',
+                                         '-SkipBuild', '-SkipMsix', '-AllowUnsignedForTesting'],
+                                        check=True, capture_output=True)
+            self.assertEqual(output.read_bytes(), b'installer')
+            with self.assertRaises(FileNotFoundError):
+                package('windows', app, '1.6.12-beta.3', 86, output, app)
+
     def test_patch(self):
         version = '1.6.12-beta.2.patch.windows.85'
         self.assertEqual(list(draft.targets(version, 85)), ['windows'])
@@ -49,50 +68,42 @@ class DraftTest(unittest.TestCase):
                 name = draft.filename(version, platform)
                 self.assertEqual(body.count('/'+name), 2)
                 (folder/name).write_bytes(b'test')
-            self.assertIn('macos-universal.pkg', body)
-            self.assertNotIn('.dmg', body)
+            self.assertEqual(set(draft.PLATFORMS), {'windows', 'linux', 'android'})
+            for manual in ('macos', 'ios', 'harmonyos'):
+                with self.assertRaises(ValueError):
+                    draft.targets(f'{version}.patch.{manual}.1', 1)
             def upload(*args, data=None):
-                if data:
-                    payload = json.loads(data)
-                    self.assertEqual(payload, dict(body=body, tag_name='v'+version, draft=True, prerelease=True))
-                    release.update(payload)
-                    return
+                self.assertNotIn('--clobber', args)
                 if args[0] == 'api':
                     return json.dumps([[release]])
-                if '--clobber' in args:
-                    replacing = {Path(f).name for f in args[5:] if f != '--clobber'}
-                    release['assets'] = [a for a in release['assets'] if a['name'] not in replacing]
                 for file in args[5:]:
-                    if file == '--clobber':
-                        continue
                     path = Path(file)
                     release['assets'].append(dict(name=path.name, state='uploaded',
                                                   digest='sha256:'+draft.digest(path)))
             gh.side_effect = upload
             draft.stage(version, 1, body, folder, 'main')
-            self.assertEqual(len(release['assets']), 7)
-            self.assertIn('harmonyos-unsigned.hap', body)
-            self.assertIn('HAP · Unsigned', body)
             draft.stage(version, 1, body, folder, 'main')
-            release['assets'] = [a for a in release['assets'] if not a['name'].endswith('.hap')]
-            sums = ''.join(line for line in (folder/'SHA256SUMS').read_text().splitlines(True)
-                           if not line.endswith('.hap\n'))
-            release['body'] = '\n'.join(line for line in body.splitlines() if not line.startswith('| HarmonyOS |'))
-            import hashlib
-            release['assets'][-1]['digest'] = 'sha256:' + hashlib.sha256(sums.encode()).hexdigest()
-            draft.stage(version, 1, body, folder, 'main')
-            self.assertEqual(len(release['assets']), 7)
-            self.assertEqual(release['body'], body)
-            hap = folder / draft.filename(version, 'harmonyos')
-            old = 'sha256:' + draft.digest(hap)
-            hap.write_bytes(b'corrected')
+            self.assertEqual(len(release['assets']), 4)
+            (folder / draft.filename(version, 'windows')).write_bytes(b'changed')
             with self.assertRaises(ValueError):
                 draft.stage(version, 1, body, folder, 'main')
-            with self.assertRaises(ValueError):
-                draft.stage(version, 1, body, folder, 'main', replace_hap='sha256:' + '0'*64)
-            draft.stage(version, 1, body, folder, 'main', replace_hap=old)
-            self.assertEqual(len(release['assets']), 7)
-            self.assertEqual(release['assets'][-2]['digest'], 'sha256:' + draft.digest(hap))
             release['draft'] = False
             with self.assertRaises(ValueError):
                 draft.stage(version, 1, body, folder, 'main')
+
+    def test_stable(self):
+        from sign_android import CERT, check_identity, check_certificate
+        badging = "package: name='dev.ultrasend.app' versionCode='85' versionName='1.7.0'\nnative-code: 'arm64-v8a'"
+        check_identity(badging, '1.7.0', 85)
+        for bad in (badging + " 'x86'", badging.replace('85', '84'), badging.replace('app', 'app.local')):
+            with self.assertRaises(ValueError):
+                check_identity(bad, '1.7.0', 85)
+        report = 'Signer #1 certificate SHA-256 digest: ' + CERT
+        check_certificate(report, CERT)
+        for wrong in ('', report + '\n' + report, report.replace(CERT, '0'*64)):
+            with self.assertRaises(ValueError):
+                check_certificate(wrong, CERT)
+        body = draft.render('1.7.0', 85, '{{downloads_zh}}\n{{downloads_en}}')
+        self.assertIn('ShrimpsendSetup-cn-1.7.0.85.exe', body)
+        self.assertIn('Shrimpsend-android-cn-direct-arm64-v8a-1.7.0.85.apk', body)
+        self.assertIn('Shrimpsend-linux-cn-x64-1.7.0.85.deb', body)

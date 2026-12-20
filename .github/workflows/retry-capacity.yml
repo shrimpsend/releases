@@ -1,7 +1,7 @@
 name: Retry hosted runner capacity
 on:
   workflow_run:
-    workflows: [Verify, Client beta]
+    workflows: [Verify, Client packages]
     types: [completed]
     branches: [main]
 permissions:

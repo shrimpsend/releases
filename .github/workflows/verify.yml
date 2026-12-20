@@ -22,6 +22,9 @@ on:
         type: string
   workflow_call:
     inputs:
+      scope:
+        type: string
+        default: client
       revision:
         required: true
         type: string
