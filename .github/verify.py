@@ -48,9 +48,18 @@ done'''),
         ('webdav', 'cd packages/vendor/webdav_client && dart pub get --enforce-lockfile && dart test'),
         ('sharing', 'cd packages/vendor/flutter_sharing_intent && flutter test'),
     ],
-    'flutter-debug': [
-        RESOLVE,
-        ('debug', 'cd app && flutter build macos --debug --no-pub')],
+    **{
+        area: [RESOLVE, ('debug', f'cd app && flutter build {target} --debug --no-pub')]
+        for area, target in {
+            'flutter-debug': 'macos',
+            'flutter-ios': 'ios --flavor cn --no-codesign',
+            'flutter-windows': 'windows',
+            'flutter-linux': 'linux',
+            'flutter-android': 'apk --flavor direct --target-platform android-arm64',
+        }.items()
+    },
+    'ohos': [('hap', 'bash scripts/client/flutter-ohos.sh build --debug --no-codesign && '
+                     'git diff --exit-code -- app_ohos/pubspec.lock app_ohos/ohos/oh-package-lock.json5')],
     **{
         f'flutter-unit-{index + 1}': [
             RESOLVE,
@@ -89,7 +98,8 @@ def verify(area):
     for name, command in CHECKS[area]:
         print('Checking', name, flush=True)
         with tempfile.TemporaryFile() as log:
-            args = ['bash', '-eo', 'pipefail', '-c', command]
+            bash = r'C:\Program Files\Git\bin\bash.exe' if os.name == 'nt' else 'bash'
+            args = [bash, '-eo', 'pipefail', '-c', command]
             if name == 'unit':
                 files = flutter_files(SRC / 'app', area)
                 print(f'Testing {len(files)} files', flush=True)
