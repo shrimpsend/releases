@@ -6,18 +6,25 @@ import re
 import subprocess
 import tempfile
 
+from diagnostics import excerpt
 from verify import CHECKS, event_inputs
 
 PRIVATE = 'shrimpsend/shrimpsend'
 
 
-def summary(area, raw):
-    # Reconstruct from known diagnostic formats. No arbitrary lines, paths, URLs or mentions.
+def summary(area, raw, *, private_pr=False):
     first, _, log = raw.partition('\n')
     stage, code = first.split()
     if stage not in dict(CHECKS[area]) or not re.fullmatch(r'-?[0-9]{1,3}', code):
         raise ValueError('Unexpected check')
     lines = [f'{area} / {stage} (exit {code})']
+    if private_pr:
+        if stage == 'runtime':
+            lines.append('backend / Gradle auditRuntime (.github/audit.gradle)')
+        details = excerpt(log)
+        if details:
+            return '\n'.join([*lines, details])
+    # Keep issue reports limited to known identifiers.
     for line in log.splitlines():
         loc = re.search(r'\b([a-zA-Z0-9_.-]{1,80}\.(?:dart|java|tsx?|mjs|js)):(\d{1,6}):(\d{1,6})', line)
         if loc:
@@ -57,7 +64,7 @@ def main():
                 continue
             raw = subprocess.check_output(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'DER',
                                            '-inkey', identity, '-in', dest/'verify.cms'])
-            reports.append(summary(area, raw.decode(errors='replace')))
+            reports.append(summary(area, raw.decode(errors='replace'), private_pr=bool(number)))
     for job in jobs:
         if job['conclusion'] == 'failure' and re.fullmatch(
                 r'draft|build \((android|linux|windows|macos|ios|harmonyos)\)', job['name']):
