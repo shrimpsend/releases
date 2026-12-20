@@ -6,7 +6,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from beta import checkout, SRC
+from beta import checkout, flutter_env, SRC
 
 OSV = '''curl -fsSL --retry 3 https://github.com/google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64 -o ../osv
 echo "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494  ../osv" | sha256sum -c -
@@ -95,6 +95,8 @@ def flutter_files(app, area):
 def verify(area):
     # GitHub file commands and credentials must not reach task subprocesses.
     env = {k: v for k, v in os.environ.items() if not k.startswith(('GITHUB_', 'ACTIONS_', 'RUNNER_', 'GH_'))}
+    if RESOLVE in CHECKS[area]:
+        env = flutter_env(env, SRC)
     for name, command in CHECKS[area]:
         print('Checking', name, flush=True)
         with tempfile.TemporaryFile() as log:

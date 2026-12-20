@@ -158,6 +158,15 @@ def check_offline_key(binary, key):
         sys.exit('Offline license public key missing from AOT output')
 
 
+def flutter_env(env, root):
+    # Older release snapshots still lock packages to pub.dev.
+    mirror = 'https://pub.flutter-io.cn'
+    lock = root / 'pubspec.lock'
+    if lock.is_file() and f'url: "{mirror}"' in lock.read_text(encoding='utf-8'):
+        return dict(env, PUB_HOSTED_URL=mirror)
+    return env
+
+
 def build(platform):
     if platform not in PLATFORMS:
         sys.exit('Unsupported build platform')
@@ -166,7 +175,8 @@ def build(platform):
     for name in ('env', 'openpanel_env', 'feedmatter_env'):
         shutil.copyfile(config / f'{name}.secrets.example.dart', config / f'{name}.secrets.dart')
     flutter = shutil.which('flutter')
-    run('Dependency resolution', flutter, 'pub', 'get', '--enforce-lockfile')
+    env = flutter_env(os.environ, SRC)
+    run('Dependency resolution', flutter, 'pub', 'get', '--enforce-lockfile', env=env)
     args = [platform]
     paths = dict(windows='windows/x64/runner/Release', linux='linux/x64/release/bundle',
                  android='app/outputs/flutter-apk/app-direct-release.apk')
@@ -188,7 +198,7 @@ def build(platform):
     if platform != 'android':
         args.append('--no-pub')
     run('Flutter build', flutter, 'build', *args, '--release',
-        *build_defines(public_key))
+        *build_defines(public_key), env=env)
     package, = (APP / 'build').glob(paths[platform])
     if platform == 'android':
         with zipfile.ZipFile(package) as apk:
