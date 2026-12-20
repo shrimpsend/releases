@@ -42,6 +42,11 @@ class DraftTest(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 package('windows', app, '1.6.12-beta.3', 86, output, app)
 
+    def test_inline_download_labels(self):
+        body = draft.render('1.7.0', 85, '{{downloads_zh}}\n{{downloads_en}}')
+        self.assertTrue(body.startswith('**下载地址** · <a href="'))
+        self.assertIn('\n**Downloads** · <a href="', body)
+
     def test_patch(self):
         version = '1.6.12-beta.2.patch.windows.85'
         self.assertEqual(list(draft.targets(version, 85)), ['windows'])
