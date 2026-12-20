@@ -1,19 +1,19 @@
-"""Bounded, redacted excerpts for verified private PRs only."""
+"""Bounded, redacted excerpts for verified private destinations."""
 import re
 
 LOCATION = re.compile(
-    r'\.(?:dart|java|kt|kts|gradle|tsx?|jsx?|mjs|py|swift|m|cc|cpp|yaml)'
+    r'\.(?:dart|java|kt|kts|gradle|tsx?|jsx?|mjs|py|swift|m|mm|cc|cpp|ets|yaml)'
     r'(?::\d+|\(\d+,\d+\)|[\'"]?,? line:?\s+\d+)', re.I)
 ERROR = re.compile(
     r'^(?:\* (?:Where|What went wrong):|Execution failed|Caused by:|Could not |'
     r'Couldn\'t |Cannot |Unable to |Exception in thread|npm (?:ERR!|error)|'
-    r'Expected:|Actual:|Which:|Matcher:|FAILURE:|FAIL |The following |'
+    r'Exception:|\|\s+Inno Setup|fatal:|curl:|##\[error\]|E: |CMake Error|Expected:|Actual:|Which:|Matcher:|FAILURE:|FAIL |The following |'
     r'Verification of Gradle|Because |[✖×]|not ok )'
     r'|\b(?:error\b|[\w.]+(?:Exception|Error):|TS\d{4,5}|CVE-\d{4}-|GHSA-)'
     r'|\[E\]|\bFAILED\b', re.I)
 SENSITIVE = re.compile(
     r'authorization|cookie|password|passwd|secret|token|credential|private[ _-]?key|'
-    r'api[ _-]?key|access[ _-]?key|bearer\s|github_pat_|gh[pousr]_|AKIA[A-Z0-9]{16}', re.I)
+    r'keystore|signing[ _-]?key|storepass|keypass|api[ _-]?key|access[ _-]?key|bearer\s|github_pat_|gh[pousr]_|AKIA[A-Z0-9]{16}', re.I)
 
 
 def excerpt(log):

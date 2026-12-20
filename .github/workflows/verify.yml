@@ -101,7 +101,12 @@ jobs:
 
   report:
     needs: checks
-    if: failure() && needs.checks.result == 'failure' && github.event_name == 'workflow_dispatch' && github.ref_protected && github.actor == 'St0ff3l'
+    if: >-
+      failure() && needs.checks.result == 'failure' && github.event_name == 'workflow_dispatch' &&
+      github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      (github.actor == 'St0ff3l' || (github.actor == 'github-actions[bot]' && inputs.pr != '' &&
+       inputs.scope == 'all' && inputs.version == '' && inputs.identity != '')) &&
+      (github.triggering_actor == 'St0ff3l' || github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     environment:
       name: private-report
