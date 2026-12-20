@@ -6,25 +6,26 @@ import re
 import subprocess
 import tempfile
 
-from diagnostics import excerpt
-from verify import CHECKS, event_inputs
+from diagnostics import SENSITIVE, excerpt
+from verify import CHECKS, event_inputs, failure_context
+from watch_pr import title as pr_title
 
 PRIVATE = 'shrimpsend/shrimpsend'
 
 
-def summary(area, raw, *, private_pr=False):
+def summary(area, raw):
     first, _, log = raw.partition('\n')
-    stage, code = first.split()
-    if stage not in dict(CHECKS[area]) or not re.fullmatch(r'-?[0-9]{1,3}', code):
+    stage, _, code = first.rpartition(' ')
+    stages = dict(CHECKS[area]) if area in CHECKS else ('Dependency resolution', 'Flutter build', 'Package')
+    if stage not in stages or not re.fullmatch(r'-?[0-9]{1,3}', code):
         raise ValueError('Unexpected check')
     lines = [f'{area} / {stage} (exit {code})']
-    if private_pr:
-        if stage == 'runtime':
-            lines.append('backend / Gradle auditRuntime (.github/audit.gradle)')
-        details = excerpt(log)
-        if details:
-            return '\n'.join([*lines, details])
-    # Keep issue reports limited to known identifiers.
+    if stage == 'runtime':
+        lines.append('backend / Gradle auditRuntime (.github/audit.gradle)')
+    details = excerpt(log)
+    if details:
+        return '\n'.join([*lines, details])
+    # Even filtered lines can contain a useful location or diagnostic identifier.
     for line in log.splitlines():
         loc = re.search(r'\b([a-zA-Z0-9_.-]{1,80}\.(?:dart|java|tsx?|mjs|js)):(\d{1,6}):(\d{1,6})', line)
         if loc:
@@ -37,12 +38,56 @@ def summary(area, raw, *, private_pr=False):
     return '\n'.join(list(dict.fromkeys(lines)))
 
 
+def job_failure(job):
+    steps = [s['name'] for s in job.get('steps', []) if s['conclusion'] == 'failure'
+             and not SENSITIVE.search(s['name'])]
+    label = ' / '.join([job['name'], *steps]).replace(chr(96), '′').replace('@', '＠')[:500]
+    url = f"https://github.com/shrimpsend/releases/actions/runs/{os.environ['GITHUB_RUN_ID']}/job/{job['id']}"
+    # Setup actions and isolated signing jobs have no encrypted compiler output.
+    with tempfile.TemporaryFile() as log:
+        result = subprocess.run(['gh', 'api', f"repos/shrimpsend/releases/actions/jobs/{job['id']}/logs",
+                                 '--allow-escape-sequences'], stdout=log, stderr=subprocess.DEVNULL)
+        details = ''
+        if not result.returncode:
+            raw = failure_context(log).decode(errors='replace')
+            raw = re.sub(r'(?m)^\d{4}-\d\d-\d\dT[\d:.]+Z ', '', raw)
+            details = excerpt(raw)
+    return '\n'.join([label, details or 'No safe log excerpt available', url])
+
+
+def diagnose(job, run, attempt, identity):
+    name = job['name']
+    check = re.fullmatch(r'(?:verify / )?checks \(([a-z0-9-]+)\)', name)
+    build = re.fullmatch(r'build \((android|linux|windows|macos|ios|harmonyos)\)', name)
+    if check and check[1] in CHECKS:
+        area, prefix, target = check[1], 'verify', check[1]
+    elif build:
+        area, prefix, target = name, 'failure', build[1]
+    else:
+        return job_failure(job)
+    dest = identity.parent / f'{prefix}-{target}'
+    result = subprocess.run(['gh', 'run', 'download', run, '-n', f'{prefix}-{target}-{attempt}',
+                             '-D', dest], capture_output=True)
+    if not result.returncode:
+        decrypted = subprocess.run(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'DER',
+                                    '-inkey', identity, '-in', dest / f'{prefix}.cms'], capture_output=True)
+        if not decrypted.returncode:
+            try:
+                return summary(area, decrypted.stdout.decode(errors='replace'))
+            except ValueError:
+                pass
+    return job_failure(job)
+
+
 def main():
     data = event_inputs()
     number = data.get('pr', '')
     sha = data.get('revision') or data.get('sha', '')
     if (number and not re.fullmatch('[1-9][0-9]*', number)) or not re.fullmatch('[a-f0-9]{40}', sha):
         raise ValueError('Invalid snapshot')
+    if os.environ['GITHUB_ACTOR'] == 'github-actions[bot]' and (
+            not number or data.get('identity') != pr_title(number, sha)):
+        raise ValueError('Invalid automatic PR report')
     token = os.environ.pop('PRIVATE_PR_TOKEN' if number else 'PRIVATE_ISSUE_TOKEN', '')
     key = os.environ.pop('REPORT_KEY')
     if not token:
@@ -53,22 +98,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         identity = Path(tmp)/'key'
         identity.write_text(key)
-        for area in CHECKS:
-            if not any(j['name'] == ('verify / ' if 'sha' in data else '') + f'checks ({area})' and j['conclusion'] == 'failure' for j in jobs):
-                continue
-            dest = Path(tmp)/area
-            result = subprocess.run(['gh', 'run', 'download', run, '-n', f'verify-{area}-{attempt}',
-                                     '-D', dest], capture_output=True)
-            if result.returncode:
-                reports.append(f'{area}: no encrypted diagnostic available')
-                continue
-            raw = subprocess.check_output(['openssl', 'cms', '-decrypt', '-binary', '-inform', 'DER',
-                                           '-inkey', identity, '-in', dest/'verify.cms'])
-            reports.append(summary(area, raw.decode(errors='replace'), private_pr=bool(number)))
-    for job in jobs:
-        if job['conclusion'] == 'failure' and re.fullmatch(
-                r'draft|build \((android|linux|windows|macos|ios|harmonyos)\)', job['name']):
-            reports.append(job['name'] + ': failed')
+        for job in jobs:
+            if job['conclusion'] in ('failure', 'timed_out'):
+                reports.append(diagnose(job, run, attempt, identity))
     if not reports:
         raise ValueError('No failed jobs found')
 

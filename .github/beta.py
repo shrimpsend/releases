@@ -30,17 +30,20 @@ def run(stage, *args, cwd=APP, env=None):
     result = subprocess.run(args, cwd=cwd, env=env, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
                             stderr=subprocess.STDOUT)
     if capture and result.returncode:
-        encrypt_failure(result.stdout)
+        encrypt_failure(stage, result.returncode, result.stdout)
     if result.returncode:
         sys.exit(f'{stage} failed ({result.returncode})')
 
 
-def encrypt_failure(log):
+def encrypt_failure(stage, code, log):
     # Keep only the encrypted failure excerpt. Never capture checkout or credentials.
-    errors = b'\n'.join(line for line in log.splitlines() if b'error:' in line.lower())
+    header = f'{stage} {code}\n'.encode()
+    if len(log) > 240000:
+        errors = (line for line in log[120000:-120000].splitlines() if b'error:' in line.lower())
+        log = b'\n'.join([log[:120000], b'\n'.join(errors)[:12000], log[-120000:]])
     subprocess.run(['openssl', 'cms', '-encrypt', '-binary', '-aes256', '-outform', 'DER',
-                    '-out', 'failure.cms', '.github/beta.crt'], cwd=ROOT, input=errors[:12000] + b"\n" + log[-24000:],
-                   check=True)
+                    '-out', 'failure.cms', '.github/beta.crt', '.github/report.crt'],
+                   cwd=ROOT, input=header + log, check=True)
 
 
 @contextmanager
@@ -221,7 +224,7 @@ def archive_package(platform, package):
         try:
             make_package(platform, package, version, data['build'], output, APP)
         except subprocess.CalledProcessError as error:
-            encrypt_failure((error.stdout or b'') + (error.stderr or b''))
+            encrypt_failure('Package', error.returncode, (error.stdout or b'') + (error.stderr or b''))
             sys.exit('Packaging failed')
         archive.write(output, output.name)
     cert = 'android-transport' if platform == 'android' and '-' not in version else 'draft'

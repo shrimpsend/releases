@@ -136,7 +136,7 @@ jobs:
         run: python3 .github/draft.py
 
   report:
-    needs: [verify, build, draft]
+    needs: [verify, build, sign-android, draft]
     if: failure() && github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' && github.ref_protected && github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-24.04
     permissions:
