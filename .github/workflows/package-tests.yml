@@ -30,7 +30,8 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           keytool -genkeypair -alias probe -keystore probe.jks -storepass testing -keypass testing -keyalg RSA -dname CN=Probe -validity 1
           keytool -exportcert -alias probe -keystore probe.jks -storepass testing -file probe.der
-          zip probe.apk README.md
+          echo '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.example.probe"><uses-sdk android:minSdkVersion="28"/><application/></manifest>' > AndroidManifest.xml
+          "$tools/aapt2" link -I "$ANDROID_HOME/platforms/android-35/android.jar" --manifest AndroidManifest.xml -o probe.apk
           "$tools/apksigner" sign --min-sdk-version 28 --ks probe.jks --ks-pass pass:testing probe.apk
           "$tools/apksigner" verify --min-sdk-version 28 --print-certs-pem probe.apk > report.txt
           PYTHONPATH=.github python3 - <<'PY'
