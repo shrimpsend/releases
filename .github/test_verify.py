@@ -29,6 +29,27 @@ class VerifyTest(unittest.TestCase):
             self.assertIn('"$@"', dict(CHECKS[area])['unit'])
             self.assertEqual(summary(area, 'unit 1\nprivate'), f'{area} / unit (exit 1)')
 
+    def test_pub_mirror_is_scoped_to_standard_flutter(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from verify import verify
+
+        with tempfile.TemporaryDirectory() as tmp, patch('verify.SRC', Path(tmp)), \
+                patch.dict('os.environ', {}, clear=True), patch('verify.subprocess.run') as run:
+            run.return_value.returncode = 0
+            lock = Path(tmp) / 'pubspec.lock'
+            lock.write_text('      url: "https://pub.dev"')
+            verify('flutter-debug')
+            self.assertNotIn('PUB_HOSTED_URL', run.call_args.kwargs['env'])
+            lock.write_text('      url: "https://pub.flutter-io.cn"')
+            run.reset_mock()
+            verify('flutter')
+            for call in run.call_args_list:
+                self.assertEqual(call.kwargs['env']['PUB_HOSTED_URL'], 'https://pub.flutter-io.cn')
+            verify('ohos')
+            self.assertNotIn('PUB_HOSTED_URL', run.call_args.kwargs['env'])
+
     def test_flutter_files_partition(self):
         import tempfile
         from pathlib import Path
