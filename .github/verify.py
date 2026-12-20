@@ -115,7 +115,7 @@ def verify(area):
 
 
 def event_inputs():
-    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+    event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
     return event.get('inputs') or event['client_payload']
 
 
