@@ -56,7 +56,10 @@ jobs:
             inputs.scope == 'all' &&
             '["contracts","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","web","backend","tools","audit","flutter-debug","flutter-ios","flutter-windows","flutter-linux","flutter-android","ohos"]' ||
             '["contracts","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","flutter-debug","flutter-ios","flutter-windows","flutter-linux","flutter-android","ohos"]') }}
-    runs-on: ${{ matrix.area == 'flutter-windows' && 'windows-2022' || (matrix.area == 'flutter-debug' || matrix.area == 'flutter-ios') && 'macos-26' || 'ubuntu-24.04' }}
+    runs-on: >-
+      ${{ matrix.area == 'flutter-windows' && 'windows-2022' ||
+          (matrix.area == 'flutter-ios' || matrix.area == 'flutter-debug' ||
+           startsWith(matrix.area, 'flutter-unit-')) && 'macos-26' || 'ubuntu-24.04' }}
     defaults:
       run:
         shell: bash

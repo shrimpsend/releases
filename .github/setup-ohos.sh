@@ -23,8 +23,18 @@ for tool in node/bin/node ohpm/bin/ohpm hvigor/bin/hvigorw; do
 done
 test -x "$home/sdk/default/openharmony/toolchains/hdc"
 
-git clone --depth 1 --branch 3.44.9+ohos-1.0.0 https://gitcode.com/CPF-Flutter/flutter_flutter.git cpf
-test "$(git -C cpf rev-parse HEAD)" = fda3a43c32421c5cba9bcd5488b82903575e448d
+revision=fda3a43c32421c5cba9bcd5488b82903575e448d
+git init -q cpf
+for host in gitcode.com atomgit.com; do
+  if timeout 480 git -C cpf -c http.version=HTTP/1.1 fetch --depth=1 --no-tags \
+      "https://$host/CPF-Flutter/flutter_flutter.git" refs/tags/3.44.9+ohos-1.0.0; then
+    break
+  fi
+done
+test "$(git -C cpf rev-parse 'FETCH_HEAD^{commit}')" = "$revision"
+git -C cpf tag 3.44.9+ohos-1.0.0 "$revision"
+git -C cpf remote add origin https://gitcode.com/CPF-Flutter/flutter_flutter.git
+git -C cpf checkout --detach "$revision"
 {
   echo "DEVECO_STUDIO_HOME=$home"
   echo "FLUTTER_OHOS_ROOT=$PWD/cpf"
