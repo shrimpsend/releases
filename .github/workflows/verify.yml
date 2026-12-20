@@ -47,6 +47,9 @@ jobs:
       fail-fast: false
       matrix:
         area: ${{ fromJSON(inputs.scope == 'all' && '["contracts","flutter-debug","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","web","backend","tools","audit"]' || inputs.scope == 'audit' && '["audit"]' || '["contracts","flutter-debug","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3"]') }}
+        # Only package dispatches omit the macOS build. PRs use workflow_dispatch.
+        exclude:
+          - area: ${{ github.event_name == 'repository_dispatch' && github.event.action == 'client-beta' && 'flutter-debug' || 'none' }}
     runs-on: ${{ startsWith(matrix.area, 'flutter') && 'macos-26' || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
