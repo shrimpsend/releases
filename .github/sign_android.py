@@ -18,13 +18,15 @@ def check_identity(badging, version, build):
     package = badging.splitlines()[0]
     if (build <= 74 or not package.startswith("package: name='dev.ultrasend.app' ")
             or f"versionCode='{build}'" not in package or f"versionName='{version}'" not in package
-            or "native-code: 'arm64-v8a'" not in badging.splitlines()):
+            or "native-code: 'arm64-v8a'" not in (line.strip() for line in badging.splitlines())):
         raise ValueError('Unexpected package, version or ABI')
 
 
 def check_certificate(report, expected):
     certificates = re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-f]+)', report)
-    if expected != CERT or certificates != [CERT]:
+    if re.fullmatch(r'(?:[0-9a-fA-F]{2}:){31}[0-9a-fA-F]{2}', expected.strip()):
+        expected = expected.replace(':', '')
+    if expected.strip().lower() != CERT or certificates != [CERT]:
         raise ValueError('Signing identity differs from the installed release')
 
 

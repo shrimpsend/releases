@@ -100,6 +100,7 @@ class DraftTest(unittest.TestCase):
                 check_identity(bad, '1.7.0', 85)
         report = 'Signer #1 certificate SHA-256 digest: ' + CERT
         check_certificate(report, CERT)
+        check_certificate(report, bytes.fromhex(CERT).hex(':').upper())
         for wrong in ('', report + '\n' + report, report.replace(CERT, '0'*64)):
             with self.assertRaises(ValueError):
                 check_certificate(wrong, CERT)
