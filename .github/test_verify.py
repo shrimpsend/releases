@@ -11,16 +11,19 @@ class VerifyTest(unittest.TestCase):
         from pathlib import Path
 
         workflow = Path(__file__).with_name('workflows').joinpath('verify.yml').read_text()
-        matrix = next(line for line in workflow.splitlines() if 'area: ${{' in line)
-        full, audit, client = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
-        self.assertCountEqual(full, CHECKS.keys())
+        matrix = workflow.split('matrix:', 1)[1].split('runs-on:', 1)[0]
+        audit, stable, beta, full, client = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
+        native = {'flutter-debug', 'flutter-ios', 'flutter-windows', 'flutter-linux', 'flutter-android', 'ohos'}
+        self.assertCountEqual(full, CHECKS)
         self.assertEqual(audit, ['audit'])
-        self.assertCountEqual(client, ['contracts', 'flutter', 'flutter-debug',
-                                       'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
-        self.assertIn("exclude:\n          - area: ${{ github.event_name == 'repository_dispatch' "
-                      "&& github.event.action == 'client-beta' && 'flutter-debug' || 'none' }}", workflow)
-        for area in set(client) - {'contracts'}:
+        self.assertCountEqual(beta, ['contracts', 'flutter', 'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
+        self.assertCountEqual(stable, beta + ['web', 'backend', 'tools', 'audit'])
+        self.assertCountEqual(client, beta + list(native))
+        self.assertCountEqual(full, stable + list(native))
+        for area in set(client) - {'contracts', 'ohos'}:
             self.assertEqual(CHECKS[area][0], RESOLVE)
+        self.assertIn('flutter-ohos.sh build --debug --no-codesign', dict(CHECKS['ohos'])['hap'])
+        self.assertIn('--no-codesign', dict(CHECKS['flutter-ios'])['debug'])
         for index in range(3):
             area = f'flutter-unit-{index + 1}'
             self.assertIn('"$@"', dict(CHECKS[area])['unit'])
