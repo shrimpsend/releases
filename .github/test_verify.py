@@ -131,6 +131,30 @@ class VerifyTest(unittest.TestCase):
         with patch('retry_capacity.api', return_value=[]):
             self.assertFalse(eligible([job]))
 
+    def test_signing_retry_requires_previous_capacity_failure(self):
+        from retry_capacity import check_signing_retry
+        from unittest.mock import patch
+        owner = dict(login='St0ff3l')
+        record = dict(head_sha='abc', event='repository_dispatch', actor=owner,
+                      triggering_actor=owner, conclusion='failure')
+        jobs = dict(total_count=1, jobs=[dict(id=1, runner_id=0, conclusion='cancelled')])
+        annotations = [dict(message='not acquired by Runner of type hosted')]
+        for attempt in (2, 3):
+            with patch('retry_capacity.api', side_effect=[record, jobs, annotations]) as api:
+                check_signing_retry('42', attempt, 'abc')
+                self.assertEqual(api.call_args_list[0].args[0], f'actions/runs/42/attempts/{attempt-1}')
+        for attempt in (1, 4):
+            with self.assertRaises(ValueError):
+                check_signing_retry('42', attempt, 'abc')
+        for bad in (dict(actor=dict(login='other')), dict(triggering_actor=dict(login='other')),
+                    dict(head_sha='other'), dict(event='pull_request'), dict(conclusion='success')):
+            with patch('retry_capacity.api', return_value={**record, **bad}), self.assertRaises(ValueError):
+                check_signing_retry('42', 2, 'abc')
+        for responses in ([record, jobs, []], [record, dict(jobs, total_count=2)],
+                          [record, dict(total_count=1, jobs=[dict(conclusion='failure')])]):
+            with patch('retry_capacity.api', side_effect=responses), self.assertRaises(ValueError):
+                check_signing_retry('42', 2, 'abc')
+
     def test_offline_key_is_pinned_for_all_beta_builds(self):
         import base64
         import hashlib

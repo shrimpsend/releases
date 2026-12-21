@@ -80,18 +80,27 @@ jobs:
     if: >-
       always() && !cancelled() && github.event.action == 'client-beta' &&
       github.repository == 'shrimpsend/releases' && github.ref == 'refs/heads/main' &&
-      github.ref_protected && github.actor == 'St0ff3l' && github.triggering_actor == github.actor &&
-      !contains(github.event.client_payload.version, '-') && contains(github.event.client_payload.platforms, 'android') &&
+      github.ref_protected && github.actor == 'St0ff3l' &&
+      (github.triggering_actor == github.actor ||
+       (github.triggering_actor == 'github-actions[bot]' && github.run_attempt > 1 && github.run_attempt <= 3)) &&
+      !contains(github.event.client_payload.version, '-') &&
+      (!github.event.client_payload.platforms || contains(github.event.client_payload.platforms, 'android')) &&
       (needs.build.result == 'success' || needs.build.result == 'failure')
     runs-on: ubuntu-24.04
     environment: production-signing-android-cn
     permissions:
+      checks: read
       actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Confirm hosted runner capacity retry before signing
+        if: github.triggering_actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/retry_capacity.py --check-signing-retry
       - id: sign
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,7 +124,10 @@ jobs:
       always() && !cancelled() && github.repository == 'shrimpsend/releases' &&
       github.ref == 'refs/heads/main' && github.ref_protected &&
       github.actor == 'St0ff3l' && (github.triggering_actor == github.actor || github.triggering_actor == 'github-actions[bot]') &&
-      (needs.sign-android.result == 'success' || needs.sign-android.result == 'skipped') &&
+      (needs.sign-android.result == 'success' ||
+       (needs.sign-android.result == 'skipped' &&
+        (github.event.action == 'client-beta-draft' || contains(github.event.client_payload.version, '-beta.') ||
+         (github.event.client_payload.platforms && !contains(github.event.client_payload.platforms, 'android'))))) &&
       (needs.build.result == 'success' || github.event.action == 'client-beta-draft')
     runs-on: ubuntu-24.04
     timeout-minutes: 20

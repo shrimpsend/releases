@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 REPO = 'shrimpsend/releases'
@@ -20,7 +21,26 @@ def eligible(jobs):
         for j in pending)
 
 
-if __name__ == '__main__':
+def check_signing_retry(run, attempt, sha):
+    if attempt not in (2, 3):
+        raise ValueError('Outside the automatic retry limit')
+    previous = f'actions/runs/{run}/attempts/{attempt - 1}'
+    record = api(previous)
+    if (record['head_sha'] != sha or record['event'] != 'repository_dispatch'
+            or record['actor']['login'] != 'St0ff3l' or record['conclusion'] != 'failure'
+            or record['triggering_actor']['login'] not in ('St0ff3l', 'github-actions[bot]')):
+        raise ValueError('Unexpected previous run')
+    jobs = api(previous + '/jobs?per_page=100')
+    if jobs['total_count'] != len(jobs['jobs']) or not eligible(jobs['jobs']):
+        raise ValueError('Previous attempt was not a hosted runner capacity failure')
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['--check-signing-retry']:
+    check_signing_retry(os.environ['GITHUB_RUN_ID'], int(os.environ['GITHUB_RUN_ATTEMPT']),
+                        os.environ['GITHUB_SHA'])
+elif __name__ == '__main__':
+    if sys.argv[1:]:
+        raise SystemExit('Unknown retry mode')
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['workflow_run']
     run = event['id']
     current = api(f'actions/runs/{run}')
