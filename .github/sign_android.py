@@ -40,9 +40,11 @@ def check_certificate(report, expected):
 def main():
     data = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload']
     version, build = data['version'], data['build']
+    snapshot_id = snapshot(data)
+    version = version.split('+')[0]
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         raise ValueError('Only stable releases may use this key')
-    prefix = 'beta-' + snapshot(data) + '-android-'
+    prefix = 'beta-' + snapshot_id + '-android-'
     run = os.environ['GITHUB_RUN_ID']
     artifacts = json.loads(subprocess.check_output([
         'gh', 'api', f'repos/shrimpsend/releases/actions/runs/{run}/artifacts?per_page=100']))

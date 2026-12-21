@@ -17,7 +17,7 @@ def api(path, data=None):
 
 def validate(request, draft, head):
     tag = request['tag']
-    match = re.fullmatch(r'v([0-9]+\.[0-9]+\.[0-9]+)(?:(-(?:beta|rc)\.[1-9][0-9]*)|-patch\.(windows|macos|linux|android)\.([1-9][0-9]*))?', tag)
+    match = re.fullmatch(r'v([0-9]+\.[0-9]+\.[0-9]+)(?:(-(?:beta|rc)\.[1-9][0-9]*)|-patch\.(windows|macos|linux|android)\.([1-9][0-9]*)|\+([1-9][0-9]*))?', tag)
     if not match or not draft['draft'] or draft['tag_name'] != tag:
         raise ValueError('Expected an unpublished versioned draft')
     preview = bool(match[2])
@@ -34,6 +34,9 @@ def validate(request, draft, head):
                 r'Shrimpsend(?:Setup-cn-|-android-cn-direct-arm64-v8a-|-macos-cn-(?:universal|arm64|x64)-|-linux-cn-(?:arm64|x64)-)'
                 + re.escape(match[1]) + r'\.[0-9]+\.(?:apk|exe|pkg|deb)', name):
             raise ValueError('Unexpected asset')
+        if match[5] and name != 'SHA256SUMS' and not name.endswith(tuple(
+                '.' + match[5] + ext for ext in ('.exe', '.deb', '.apk'))):
+            raise ValueError('Wrong rebuild number')
         if match[3] and name != 'SHA256SUMS':
             pattern = {
                 'windows': r'ShrimpsendSetup-cn-{}\.exe',

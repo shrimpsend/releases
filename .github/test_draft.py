@@ -8,6 +8,14 @@ import draft
 
 
 class DraftTest(unittest.TestCase):
+    def test_stable_rebuild(self):
+        self.assertEqual(draft.targets('1.7.0+86', 86), draft.PLATFORMS)
+        for platform in draft.PLATFORMS:
+            self.assertEqual(draft.filename('1.7.0+86', platform, 86),
+                             draft.filename('1.7.0', platform, 86))
+        with self.assertRaises(ValueError):
+            draft.targets('1.7.0+86', 85)
+
     def test_run_titles(self):
         titles = draft.run_titles('v1.6.12-beta.2', 84)
         self.assertEqual(titles[0], 'ShrimpSend v1.6.12-beta.2')

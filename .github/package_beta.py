@@ -11,6 +11,7 @@ def package(platform, source, version, build, output, app):
         raise ValueError('Invalid beta')
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
+        version = version.split('+')[0]
         preview = '-beta.' in version
         if platform == 'windows':
             if not (source / '虾传.exe').is_file() or not (source / 'flutter_windows.dll').is_file():

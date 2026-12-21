@@ -89,7 +89,8 @@ def checkout(data, *, verify=False):
             sys.exit('Invalid PR')
         refs = ['refs/pull/' + pr + '/head' if pr else 'refs/heads/main']
     else:
-        if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?(?:[.-]patch\.(?:macos|ios|windows|linux|android|harmonyos)\.[1-9][0-9]*)?', version):
+        rebuild = re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+\+[1-9][0-9]*', version)
+        if not rebuild and not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-(?:beta|rc)\.[1-9][0-9]*)?(?:[.-]patch\.(?:macos|ios|windows|linux|android|harmonyos)\.[1-9][0-9]*)?', version):
             sys.exit('Invalid version')
         refs = ['refs/heads/release/' + version, 'refs/tags/v' + version]
     with source_access() as (remote, env):
@@ -125,7 +126,7 @@ def checkout(data, *, verify=False):
             print('Using reviewed Beta 2 ICE test correction for verification only')
     if verify:
         return
-    expected = 'version: ' + version.split('-')[0] + '+' + str(data['build'])
+    expected = 'version: ' + version.split('-')[0].split('+')[0] + '+' + str(data['build'])
     if expected not in (APP / 'pubspec.yaml').read_text(encoding='utf-8').splitlines():
         sys.exit('Incorrect build version')
 

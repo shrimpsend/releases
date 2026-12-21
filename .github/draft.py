@@ -30,7 +30,10 @@ def api(path, payload=None):
 
 def targets(version, build):
     match = re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*(?:\.patch\.([a-z]+)\.([1-9][0-9]*))?', version)
-    if re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version) and type(build) is int and build > 74:
+    stable = re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:\+([1-9][0-9]*))?', version)
+    if stable and type(build) is int and build > 74:
+        if stable[1] and int(stable[1]) != build:
+            raise ValueError('Wrong rebuild number')
         return PLATFORMS
     if not match or type(build) is not int or build <= 0:
         raise ValueError('Invalid beta')
@@ -47,7 +50,7 @@ def filename(version, platform, build=None):
         stem = {'windows': 'ShrimpsendSetup-cn', 'linux': 'Shrimpsend-linux-cn-x64',
                 'android': 'Shrimpsend-android-cn-direct-arm64-v8a'}[platform]
         ext = {'windows': 'exe', 'linux': 'deb', 'android': 'apk'}[platform]
-        return f'{stem}-{version}.{build}.{ext}'
+        return f"{stem}-{version.split('+')[0]}.{build}.{ext}"
     ext = dict(windows='exe', linux='deb', android='apk')[platform]
     return f'ShrimpSend-{version}-{platform}.{ext}'
 
