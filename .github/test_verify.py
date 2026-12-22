@@ -14,6 +14,8 @@ class VerifyTest(unittest.TestCase):
         matrix = workflow.split('matrix:', 1)[1].split('runs-on:', 1)[0]
         audit, stable, beta, full, client = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
         native = {'flutter-debug', 'flutter-ios', 'flutter-windows', 'flutter-linux', 'flutter-android', 'ohos'}
+        self.assertIn("inputs.scope == 'all' && (github.event_name == 'repository_dispatch' || (inputs.pr != '' && !inputs.native))", matrix)
+        self.assertIn('type: boolean\n        default: false', workflow.split('      native:', 1)[1].split('      version:', 1)[0])
         self.assertCountEqual(full, CHECKS)
         self.assertEqual(audit, ['audit'])
         self.assertCountEqual(beta, ['contracts', 'flutter', 'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
