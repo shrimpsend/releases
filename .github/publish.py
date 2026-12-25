@@ -56,9 +56,7 @@ def validate(request, draft, head):
     return preview
 
 
-def publish():
-    request = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload']
-    head = os.environ['GITHUB_SHA']
+def publish(request, head):
     path = 'releases/' + str(int(request['id']))
     draft = api(path)
     preview = validate(request, draft, head)
@@ -107,4 +105,5 @@ if __name__ == '__main__':
     if sys.argv[1:] == ['--check']:
         check()
     else:
-        publish()
+        request = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['client_payload']
+        publish(request, os.environ['GITHUB_SHA'])

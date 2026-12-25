@@ -96,6 +96,36 @@ class DraftTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 draft.stage(version, 1, body, folder, 'main')
 
+    @patch('publish.api')
+    @patch('draft.api')
+    @patch('draft.gh')
+    def test_publish_stable(self, gh, api, remote):
+        version, build = '1.7.4', 89
+        tag = 'v' + version
+        body = draft.render(version, build, '{{downloads_zh}}\n{{downloads_en}}')
+        release = dict(id=1, body=body, tag_name=tag, draft=True, prerelease=False,
+                       author=dict(login='github-actions[bot]'), assets=[], html_url='release',
+                       target_commitish='main', name='ShrimpSend ' + tag)
+        gh.return_value = json.dumps([[release]])
+        api.return_value = release
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for platform in draft.PLATFORMS:
+                (folder / draft.filename(version, platform, build)).write_bytes(b'test')
+            with self.assertRaisesRegex(ValueError, 'Incomplete packages'):
+                draft.stage(version, build, body, folder, 'main')
+            remote.assert_not_called()
+            release['assets'] = [dict(name=p.name, size=p.stat().st_size, state='uploaded',
+                                      digest='sha256:' + draft.digest(p)) for p in folder.iterdir()]
+            remote.side_effect = [release, [], dict(sha='main'), dict(draft=False, html_url='live'),
+                                  dict(object=dict(sha='main'))]
+            draft.stage(version, build, body, folder, 'main')
+            remote.assert_any_call('releases/1', {'draft': False, 'make_latest': 'true'})
+            api.assert_called_with('releases/latest')
+            gh.return_value = json.dumps([[dict(tag_name='v1.7.10', draft=False, prerelease=False)]])
+            with self.assertRaisesRegex(ValueError, 'must increase'):
+                draft.stage(version, build, body, folder, 'main')
+
     def test_stable(self):
         from sign_android import CERT, check_identity, check_certificate
         badging = "package: name='dev.ultrasend.app' versionCode='85' versionName='1.7.0'\nnative-code: 'arm64-v8a'"
