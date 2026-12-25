@@ -12,11 +12,14 @@ class VerifyTest(unittest.TestCase):
 
         workflow = Path(__file__).with_name('workflows').joinpath('verify.yml').read_text()
         matrix = workflow.split('matrix:', 1)[1].split('runs-on:', 1)[0]
-        audit, pr, stable, beta, full, client = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
+        ubuntu, audit, pr, stable, beta, full, client = [json.loads(value) for value in re.findall(r"'(\[.*?\])'", matrix)]
         native = {'flutter-debug', 'flutter-ios', 'flutter-windows', 'flutter-linux', 'flutter-android', 'ohos'}
         self.assertIn("inputs.scope == 'all' && inputs.pr != '' && !inputs.native", matrix)
         self.assertIn('type: boolean\n        default: false', workflow.split('      native:', 1)[1].split('      version:', 1)[0])
         self.assertCountEqual(full, CHECKS)
+        self.assertIn("github.event_name == 'workflow_dispatch' && inputs.scope == 'ubuntu-test'", matrix)
+        self.assertEqual(ubuntu, [f'flutter-unit-{i}' for i in range(1, 4)])
+        self.assertIn("inputs.scope != 'ubuntu-test' && startsWith(matrix.area, 'flutter-unit-')", workflow)
         self.assertEqual(audit, ['audit'])
         self.assertCountEqual(beta, ['contracts', 'flutter', 'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
         self.assertIn("github.event_name == 'repository_dispatch' && inputs.scope == 'release'", matrix)
