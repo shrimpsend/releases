@@ -5,6 +5,18 @@ from report import summary
 
 
 class VerifyTest(unittest.TestCase):
+    def test_release_exception_scope(self):
+        from unittest.mock import patch
+        from verify import release_exception
+
+        data = dict(version='1.7.3', build=88, advisory='test')
+        self.assertIsNone(release_exception(data))
+        import hashlib
+        with patch('verify.APPROVED_ADVISORY', hashlib.sha256(b'test').hexdigest()):
+            self.assertEqual(release_exception(data), 'test')
+            self.assertIsNone(release_exception(dict(data, version='1.7.4')))
+            self.assertIsNone(release_exception(dict(data, build=89)))
+
     def test_parallel_flutter(self):
         import json
         import re
