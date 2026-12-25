@@ -53,8 +53,10 @@ jobs:
         area: >-
           ${{ fromJSON(
             inputs.scope == 'audit' && '["audit"]' ||
-            inputs.scope == 'all' && (github.event_name == 'repository_dispatch' || (inputs.pr != '' && !inputs.native)) &&
+            inputs.scope == 'all' && inputs.pr != '' && !inputs.native &&
             '["contracts","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","web","backend","tools","audit"]' ||
+            github.event_name == 'repository_dispatch' && inputs.scope == 'release' &&
+            '["contracts","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","tools"]' ||
             github.event_name == 'repository_dispatch' &&
             '["contracts","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3"]' ||
             inputs.scope == 'all' &&
