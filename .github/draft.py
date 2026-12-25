@@ -1,4 +1,4 @@
-"""Collect successful encrypted client builds and publish stable releases or stage Beta drafts."""
+"""Collect successful encrypted client builds and publish stable and Beta releases."""
 import hashlib
 import json
 import os
@@ -102,10 +102,9 @@ def stage(version, build, body, folder, target):
     matches = [r for page in existing for r in page if r['tag_name'] == tag]
     if matches:
         draft, = matches
-        if not draft['draft'] or draft['prerelease'] != preview or draft['author']['login'] not in ('github-actions[bot]', 'St0ff3l'):
-            raise ValueError('Release is not a managed beta draft')
-        if not preview and (draft['author']['login'] != 'github-actions[bot]' or draft['target_commitish'] != target):
-            raise ValueError('Cannot resume a manual or stale release')
+        if (not draft['draft'] or draft['prerelease'] != preview
+                or draft['author']['login'] != 'github-actions[bot]' or draft['target_commitish'] != target):
+            raise ValueError('Cannot resume a published, manual or stale release')
         if draft['body'].strip() != body.strip():
             raise ValueError('Review edited release notes')
     else:
@@ -139,13 +138,12 @@ def stage(version, build, body, folder, target):
     if (not current['draft'] or current['prerelease'] != preview or current['tag_name'] != tag
             or current['body'].strip() != body.strip()):
         raise ValueError('Draft metadata changed')
-    if preview:
-        print(current['html_url'])
-        return
     approval = hashlib.sha256(body.encode() + b'\0' + checks.read_bytes()).hexdigest()
-    publish(dict(id=draft['id'], tag=tag, target=target, approval=approval), target)
-    if api('releases/latest')['id'] != draft['id']:
-        raise ValueError('Published release is not Latest')
+    publish(dict(id=draft['id'], tag=tag, target=target, approval=approval), target,
+            beta_assets=set(expected) if preview else None)
+    is_latest = api('releases/latest')['id'] == draft['id']
+    if is_latest != (not preview):
+        raise ValueError('Unexpected Latest release')
 
 
 def snapshot(data):
