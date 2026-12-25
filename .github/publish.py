@@ -15,9 +15,11 @@ def api(path, data=None):
     return json.loads(subprocess.check_output(command, input=json.dumps(data).encode() if data else None))
 
 
-def validate(request, draft, head):
+def validate(request, draft, head, beta_assets=None):
     tag = request['tag']
-    match = re.fullmatch(r'v([0-9]+\.[0-9]+\.[0-9]+)(?:(-(?:beta|rc)\.[1-9][0-9]*)|-patch\.(windows|macos|linux|android)\.([1-9][0-9]*))?', tag)
+    match = re.fullmatch(
+        r'v([0-9]+\.[0-9]+\.[0-9]+)(?:(-(?:beta\.[1-9][0-9]*(?:\.patch\.(?:windows|linux|android)\.[1-9][0-9]*)?'
+        r'|rc\.[1-9][0-9]*))|-patch\.(windows|macos|linux|android)\.([1-9][0-9]*))?', tag)
     if not match or not draft['draft'] or draft['tag_name'] != tag:
         raise ValueError('Expected an unpublished versioned draft')
     preview = bool(match[2])
@@ -25,12 +27,17 @@ def validate(request, draft, head):
             or draft['prerelease'] != preview or draft['name'] != 'ShrimpSend ' + tag
             or draft['author']['login'] not in ('St0ff3l', 'github-actions[bot]')):
         raise ValueError('Draft identity or channel changed')
+    if beta_assets is not None:
+        if '-beta.' not in tag or {a['name'] for a in draft['assets']} != beta_assets:
+            raise ValueError('Unexpected Beta packages')
+    elif '.patch.' in tag:
+        raise ValueError('Beta patches require verified build assets')
     files = {}
     for asset in draft['assets']:
         name = asset['name']
         if name in files or asset['state'] != 'uploaded' or not asset['size']:
             raise ValueError('Incomplete or duplicate asset')
-        if name != 'SHA256SUMS' and not re.fullmatch(
+        if beta_assets is None and name != 'SHA256SUMS' and not re.fullmatch(
                 r'Shrimpsend(?:Setup-cn-|-android-cn-direct-arm64-v8a-|-macos-cn-(?:universal|arm64|x64)-|-linux-cn-(?:arm64|x64)-)'
                 + re.escape(match[1]) + r'\.[0-9]+\.(?:apk|exe|pkg|deb)', name):
             raise ValueError('Unexpected asset')
@@ -56,10 +63,10 @@ def validate(request, draft, head):
     return preview
 
 
-def publish(request, head):
+def publish(request, head, beta_assets=None):
     path = 'releases/' + str(int(request['id']))
     draft = api(path)
-    preview = validate(request, draft, head)
+    preview = validate(request, draft, head, beta_assets)
     refs = api('git/matching-refs/tags/' + request['tag'])
     if api('commits/main')['sha'] != head or any(r['ref'] == 'refs/tags/' + request['tag'] for r in refs):
         raise ValueError('Public main moved or tag exists')
@@ -69,7 +76,8 @@ def publish(request, head):
         if base['draft'] or base['prerelease']:
             raise ValueError('Expected a published stable base')
     result = api(path, {'draft': False, 'make_latest': 'false' if preview or patch else 'true'})
-    if result['draft'] or api('git/ref/tags/' + request['tag'])['object']['sha'] != head:
+    if (result['draft'] or result['prerelease'] != preview
+            or api('git/ref/tags/' + request['tag'])['object']['sha'] != head):
         raise ValueError('Check published release and tag')
     print(result['html_url'])
 
