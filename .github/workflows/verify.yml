@@ -15,7 +15,7 @@ on:
         type: string
       scope:
         type: choice
-        options: [all, client, audit]
+        options: [all, client, audit, ubuntu-test]
         default: all
       native:
         description: Include all six native builds for a full PR check
@@ -52,6 +52,8 @@ jobs:
       matrix:
         area: >-
           ${{ fromJSON(
+            github.event_name == 'workflow_dispatch' && inputs.scope == 'ubuntu-test' &&
+            '["flutter-unit-1","flutter-unit-2","flutter-unit-3"]' ||
             inputs.scope == 'audit' && '["audit"]' ||
             inputs.scope == 'all' && inputs.pr != '' && !inputs.native &&
             '["contracts","flutter","flutter-unit-1","flutter-unit-2","flutter-unit-3","web","backend","tools","audit"]' ||
@@ -65,7 +67,7 @@ jobs:
     runs-on: >-
       ${{ matrix.area == 'flutter-windows' && 'windows-2022' ||
           (matrix.area == 'flutter-ios' || matrix.area == 'flutter-debug' ||
-           startsWith(matrix.area, 'flutter-unit-')) && 'macos-26' || 'ubuntu-24.04' }}
+           (inputs.scope != 'ubuntu-test' && startsWith(matrix.area, 'flutter-unit-'))) && 'macos-26' || 'ubuntu-24.04' }}
     defaults:
       run:
         shell: bash
