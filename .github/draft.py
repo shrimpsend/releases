@@ -1,4 +1,4 @@
-"""Collect successful encrypted client builds and stage an unpublished GitHub release."""
+"""Collect successful encrypted client builds and publish stable releases or stage Beta drafts."""
 import hashlib
 import json
 import os
@@ -7,6 +7,8 @@ import re
 import subprocess
 import zipfile
 import tempfile
+
+from publish import publish
 
 REPO = 'shrimpsend/releases'
 URL = 'https://github.com/' + REPO
@@ -89,11 +91,21 @@ def stage(version, build, body, folder, target):
     files.append(checks)
     expected = {p.name: 'sha256:' + digest(p) for p in files}
     existing = json.loads(gh('api', '--paginate', '--slurp', f'repos/{REPO}/releases?per_page=100'))
+    if not preview:
+        version_key = tuple(map(int, version.split('.')))
+        for page in existing:
+            for release in page:
+                if (not release['draft'] and not release['prerelease']
+                        and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', release['tag_name'])
+                        and tuple(map(int, release['tag_name'][1:].split('.'))) >= version_key):
+                    raise ValueError('Stable version must increase')
     matches = [r for page in existing for r in page if r['tag_name'] == tag]
     if matches:
         draft, = matches
         if not draft['draft'] or draft['prerelease'] != preview or draft['author']['login'] not in ('github-actions[bot]', 'St0ff3l'):
             raise ValueError('Release is not a managed beta draft')
+        if not preview and (draft['author']['login'] != 'github-actions[bot]' or draft['target_commitish'] != target):
+            raise ValueError('Cannot resume a manual or stale release')
         if draft['body'].strip() != body.strip():
             raise ValueError('Review edited release notes')
     else:
@@ -127,7 +139,13 @@ def stage(version, build, body, folder, target):
     if (not current['draft'] or current['prerelease'] != preview or current['tag_name'] != tag
             or current['body'].strip() != body.strip()):
         raise ValueError('Draft metadata changed')
-    print(current['html_url'])
+    if preview:
+        print(current['html_url'])
+        return
+    approval = hashlib.sha256(body.encode() + b'\0' + checks.read_bytes()).hexdigest()
+    publish(dict(id=draft['id'], tag=tag, target=target, approval=approval), target)
+    if api('releases/latest')['id'] != draft['id']:
+        raise ValueError('Published release is not Latest')
 
 
 def snapshot(data):

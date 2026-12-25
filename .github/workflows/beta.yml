@@ -119,6 +119,7 @@ jobs:
           retention-days: 7
 
   draft:
+    name: ${{ contains(github.event.client_payload.version, '-beta.') && 'Stage Beta draft' || 'Publish stable release' }}
     needs: [build, sign-android]
     if: >-
       always() && !cancelled() && github.repository == 'shrimpsend/releases' &&
@@ -141,7 +142,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Verify all platforms and stage unpublished draft
+      - name: Verify packages and publish Latest or stage Beta
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_KEY: ${{ secrets.DRAFT_KEY }}
