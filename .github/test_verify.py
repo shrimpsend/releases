@@ -19,7 +19,9 @@ class VerifyTest(unittest.TestCase):
         self.assertCountEqual(full, CHECKS)
         self.assertIn("github.event_name == 'workflow_dispatch' && inputs.scope == 'ubuntu-test'", matrix)
         self.assertEqual(ubuntu, [f'flutter-unit-{i}' for i in range(1, 4)])
-        self.assertIn("inputs.scope != 'ubuntu-test' && startsWith(matrix.area, 'flutter-unit-')", workflow)
+        runners = workflow.split('runs-on:', 1)[1].split('defaults:', 1)[0]
+        self.assertNotIn('flutter-unit-', runners)
+        self.assertIn("(matrix.area == 'flutter-ios' || matrix.area == 'flutter-debug') && 'macos-26' || 'ubuntu-24.04'", runners)
         self.assertEqual(audit, ['audit'])
         self.assertCountEqual(beta, ['contracts', 'flutter', 'flutter-unit-1', 'flutter-unit-2', 'flutter-unit-3'])
         self.assertIn("github.event_name == 'repository_dispatch' && inputs.scope == 'release'", matrix)
