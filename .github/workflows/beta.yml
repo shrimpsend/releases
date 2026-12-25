@@ -18,7 +18,7 @@ jobs:
       actions: read
       contents: read
     with:
-      scope: ${{ contains(github.event.client_payload.version, '-beta.') && 'client' || 'all' }}
+      scope: ${{ contains(github.event.client_payload.version, '-beta.') && 'client' || 'release' }}
       revision: ${{ github.event.client_payload.sha }}
       version: ${{ github.event.client_payload.version }}
   build:
